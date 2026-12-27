@@ -38,10 +38,102 @@ vm.createContext(sandbox);
 vm.runInContext(src.replace('window.__cb =', 'globalThis.__cb ='), sandbox);
 const cb = sandbox.__cb;
 
+const assert = require('node:assert/strict');
+
+function checkBalance(S) {
+  const balance = new Map();
+  const add = (color, n) => balance.set(color, (balance.get(color) || 0) + n);
+  let cubes = 0;
+  for (const col of S.columns) for (const pillar of col) {
+    add(pillar.color, pillar.h);
+    cubes += pillar.h;
+  }
+  for (const gun of [...S.queue.flat(), ...S.buried.flat(2)]) if (gun) add(gun.color, -gun.ammo);
+  for (const slot of S.slots) if (slot) add(slot.cannon.color, -slot.cannon.ammo);
+  for (const shot of S.bullets) add(shot.color, -1);
+  assert.equal(cubes, S.remainingVoxels);
+  for (const [color, delta] of balance) assert.equal(delta, 0, 'ammo mismatch for color ' + color);
+}
+
+function regressions() {
+  const tick = n => { for (let i = 0; i < n; i++) cb.step(0.01); };
+  cb.buildLevel(4);
+  let s = cb.getState();
+  const color = s.queue[0][0].color;
+  // A single two-cube target for two guns. No third shot can reserve it.
+  for (const col of s.columns) col.at(-1).color = color + 1;
+  const target = s.columns[0].at(-1);
+  target.color = color;
+  target.h = 2;
+  for (let c = 0; c < 2; c++) {
+    s.queue[c][0].color = color;
+    assert(cb.tryLaunchFromQueue(c, 0));
+  }
+  for (let i = 0; i < 120 && s.bullets.length < 2; i++) tick(1);
+  tick(7);
+  assert.equal(s.bullets.length, 2);
+  assert.equal(new Set(s.bullets.map(b => b.owner)).size, 2);
+  assert.equal(target.reserved, 2);
+  assert.equal(target.h, 2);
+  assert.equal(cb.getState().remainingVoxels, s.totalVoxels);
+  tick(17);
+  assert.equal(target.h, 0);
+  assert.equal(target.reserved, 0);
+  assert.equal(cb.getState().remainingVoxels, s.totalVoxels - 2);
+
+  cb.buildLevel(4);
+  s = cb.getState();
+  const ends = [0, 2, s.W - 1];
+  s.columns.forEach((col, i) => { col.at(-1).color = s.queue[0][0].color + (ends.includes(i) ? 0 : 1); });
+  assert(cb.tryLaunchFromQueue(0, 0));
+  for (let i = 0; i < 120 && s.bullets.length < 4; i++) tick(1);
+  assert.deepEqual(Array.from(s.bullets, b => b.col), [0, 2, s.W - 1, 2]);
+
+  cb.buildLevel(4);
+  s = cb.getState();
+  const r = s.qRows - 1;
+  // Move a second real reserve under this hatch and give it an open corridor.
+  const reserve = s.buried[0][r];
+  reserve.push(s.buried[1][r].shift());
+  const order = [...reserve];
+  s.queue[0].fill(null, 0, r);
+  Object.assign(s.queue[0][r], { ice: 0, linkId: 0 });
+  for (const gun of order) {
+    assert(cb.tryLaunchFromQueue(0, r));
+    assert.equal(s.queue[0][r], gun);
+    assert(gun.rise > 0);
+    assert(!cb.tryLaunchFromQueue(0, r));
+    tick(36);
+    assert.equal(gun.rise, 0);
+    assert(cb.computeAccessible()[0][r]);
+  }
+  assert(cb.tryLaunchFromQueue(0, r));
+  assert.equal(s.queue[0][r], null);
+
+  cb.buildLevel(4);
+  assert.equal(cb.getState().maxSlots, 7);
+  cb.useExtraSlot();
+  assert.equal(cb.getState().maxSlots, 8);
+  assert(cb.tryLaunchFromQueue(0, 0));
+  for (const boost of [cb.useFanBooster, cb.useSmashBooster]) {
+    tick(90);
+    const before = cb.getState();
+    assert(before.bullets.length);
+    boost();
+    const after = cb.getState();
+    assert(after.remainingVoxels < before.remainingVoxels);
+    assert.equal(after.bullets.length, 0);
+    checkBalance(after);
+  }
+  console.log('OK: impact timing, reservations, sweep, hatches, boosters');
+}
+regressions();
+
 const N = +process.argv[2] || 15;
+const firstLevel = +process.argv[3] || 1;
 let wins = 0, loses = 0;
 
-for (let lv = 1; lv <= N; lv++) {
+for (let lv = firstLevel; lv < firstLevel + N; lv++) {
   cb.buildLevel(lv);
   let S = cb.getState();
 
@@ -55,8 +147,8 @@ for (let lv = 1; lv <= N; lv++) {
   }
   for (let c = 0; c < S.qCols; c++) {
     for (let r = 0; r < S.qRows; r++) {
-      const cn = S.queue[c][r];
-      if (cn) {
+      const guns = [S.queue[c][r], ...(S.buried?.[c]?.[r] || [])].filter(Boolean);
+      for (const cn of guns) {
         ammoByColor[cn.color] = (ammoByColor[cn.color] || 0) + cn.ammo;
         if (cn.ammo < minAmmo) minAmmo = cn.ammo;
         if (cn.ammo > maxAmmo) maxAmmo = cn.ammo;
@@ -72,7 +164,7 @@ for (let lv = 1; lv <= N; lv++) {
   // 2. Verify horizontal bullet plane (fy === ty) and play level with smart bot
   let ticks = 0;
   let maxBulletsInAir = 0;
-  while (S.status === 'play' && ticks < 6000) {
+  while (S.status === 'play' && ticks < 36000) {
     ticks++;
     if (ticks % 4 === 0) {
       const acc = cb.computeAccessible();
@@ -82,7 +174,7 @@ for (let lv = 1; lv <= N; lv++) {
       for (let r = 0; r < S.qRows && !launched; r++) {
         for (let c = 0; c < S.qCols && !launched; c++) {
           const cn = S.queue[c][r];
-          if (cn && acc[c][r] && cn.ice === 0 && exp[cn.color] && exp[cn.color].length > 0) {
+          if (cn && !cn.rise && acc[c][r] && cn.ice === 0 && exp[cn.color] && exp[cn.color].length > 0) {
             const visibleSupply = exp[cn.color].reduce((sum, x) => sum + x.h, 0);
             const alreadyAssigned = S.slots.reduce((sum, s) => sum + (s && s.cannon.color === cn.color ? s.cannon.ammo : 0), 0);
             if (alreadyAssigned < visibleSupply) {
@@ -122,7 +214,7 @@ for (let lv = 1; lv <= N; lv++) {
       }
       S = cb.getState();
       if (!launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
-        if (S.maxSlots < 7) cb.useExtraSlot();
+        if (S.maxSlots < 8) cb.useExtraSlot();
         else {
           const before = S.remainingVoxels;
           cb.useSmashBooster();
@@ -133,6 +225,7 @@ for (let lv = 1; lv <= N; lv++) {
     cb.step(0.033);
     S = cb.getState();
     if (S.bullets.length > maxBulletsInAir) maxBulletsInAir = S.bullets.length;
+    if (ticks % 120 === 0) checkBalance(S);
     for (const b of S.bullets) {
       if (Math.abs(b.fy - b.ty) > 1e-6) {
         throw new Error(`Level ${lv}: non-horizontal bullet detected! fy=${b.fy}, ty=${b.ty}`);

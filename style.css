@@ -28,7 +28,7 @@ body {
 /* HUD — clean Play Store proportions */
 #hud {
   position: absolute; top: 0; left: 0; right: 0;
-  padding: calc(env(safe-area-inset-top) + 8px) 10px 4px;
+  padding: calc(env(safe-area-inset-top) + clamp(10px, 4.8vh, 52px)) 14px 4px;
   display: flex; align-items: flex-start; justify-content: space-between;
   gap: 6px;
   pointer-events: none;
@@ -60,7 +60,7 @@ body {
 }
 
 .hud-mid {
-  flex: 1;
+  position: absolute; left: 50%; transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center;
   padding-top: 4px;
 }
@@ -70,15 +70,14 @@ body {
   border: 0;
   width: min(148px, 38vw);
   padding: 2px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #ffffff 0%, #cfc9eb 100%);
-  box-shadow: 0 3px 0 rgba(16, 11, 48, 0.48), 0 5px 10px rgba(10, 6, 36, 0.28);
+  background: transparent;
+  color: inherit;
   transition: transform 0.08s ease;
 }
 .prog-wrap:active { transform: scale(0.96); }
 .prog-track {
   width: 100%;
-  height: 11px;
+  height: 7px;
   border-radius: 999px;
   background: linear-gradient(180deg, #211b44 0%, #372f66 100%);
   overflow: hidden;
@@ -259,3 +258,6 @@ body {
   transform: translateY(3px);
   box-shadow: 0 2px 0 rgba(0,0,0,0.35);
 }
+
+/* Visible level label like the reference; progress remains clickable. */
+.level-label { display:block; text-align:center; color:#fff1ad; font-weight:900; font-size:20px; line-height:23px; text-shadow:0 2px 0 #aa4a3d, 1px 1px 0 #432354, -1px -1px 0 #432354; margin-bottom:3px; }

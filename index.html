@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div id="app">
@@ -63,6 +63,7 @@
 
     <div class="hud-mid">
       <button id="progBtn" class="prog-wrap" type="button" title="Выбрать уровень">
+        <span id="levelLabel" class="level-label">Lv.1</span>
         <div class="prog-track">
           <div id="progFill"></div>
         </div>
@@ -99,7 +100,7 @@
     </div>
   </div>
 </div>
-<script src="game.js?v=9"></script>
+<script src="game.js?v=11"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
