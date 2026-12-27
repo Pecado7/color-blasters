@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#4b409c">
+<meta name="theme-color" content="#3c3282">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Color Blasters: Pixel Cannon</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="app">
@@ -19,26 +19,42 @@
   <header id="hud">
     <div class="hud-left">
       <div class="pill" id="pillCannons" title="Уничтожено пушек">
-        <svg class="pill-ico" viewBox="0 0 24 24" aria-hidden="true">
-          <polygon points="12,2 21,7 12,12 3,7" fill="#ffd93d" stroke="#2c2159" stroke-width="1.4" stroke-linejoin="round"/>
-          <polygon points="3,7 12,12 12,22 3,17" fill="#ff5470" stroke="#2c2159" stroke-width="1.4" stroke-linejoin="round"/>
-          <polygon points="21,7 12,12 12,22 21,17" fill="#36b5ff" stroke="#2c2159" stroke-width="1.4" stroke-linejoin="round"/>
-          <polygon points="12,4.2 17.5,7.2 12,10.2 6.5,7.2" fill="#fff59e" opacity="0.7"/>
+        <svg class="pill-ico" viewBox="0 0 28 28" aria-hidden="true">
+          <defs>
+            <linearGradient id="cbTop" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fff275"/>
+              <stop offset="50%" stop-color="#ff85c0"/>
+              <stop offset="100%" stop-color="#69d2ff"/>
+            </linearGradient>
+            <linearGradient id="cbLeft" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ff5e7e"/>
+              <stop offset="100%" stop-color="#b838ff"/>
+            </linearGradient>
+            <linearGradient id="cbRight" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4ee47b"/>
+              <stop offset="100%" stop-color="#229bff"/>
+            </linearGradient>
+          </defs>
+          <polygon points="14,2.5 24.5,8.5 14,14.5 3.5,8.5" fill="url(#cbTop)" stroke="#2b1e5c" stroke-width="1.5" stroke-linejoin="round"/>
+          <polygon points="3.5,8.5 14,14.5 14,25.5 3.5,19.5" fill="url(#cbLeft)" stroke="#2b1e5c" stroke-width="1.5" stroke-linejoin="round"/>
+          <polygon points="24.5,8.5 14,14.5 14,25.5 24.5,19.5" fill="url(#cbRight)" stroke="#2b1e5c" stroke-width="1.5" stroke-linejoin="round"/>
+          <polygon points="14,4.8 20.5,8.5 14,12.2 7.5,8.5" fill="#ffffff" opacity="0.5"/>
         </svg>
         <span id="cntCannons">0/0</span>
       </div>
-      <div class="pill" id="pillStars" title="Звёзды">
-        <svg class="pill-ico" viewBox="0 0 24 24" aria-hidden="true">
+
+      <div class="pill" id="pillStars" title="Собрано звёзд">
+        <svg class="pill-ico" viewBox="0 0 28 28" aria-hidden="true">
           <defs>
-            <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#fff07a"/>
-              <stop offset="55%" stop-color="#ffc107"/>
-              <stop offset="100%" stop-color="#ff8f00"/>
+            <linearGradient id="starGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fff68f"/>
+              <stop offset="48%" stop-color="#ffc914"/>
+              <stop offset="100%" stop-color="#ff8c00"/>
             </linearGradient>
           </defs>
-          <path d="M12 2.2l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.2z"
-                fill="url(#sg)" stroke="#9e5a00" stroke-width="1.4" stroke-linejoin="round"/>
-          <path d="M12 4.6l1.7 3.5-3.4.5L12 4.6z" fill="#fff" opacity="0.55"/>
+          <path d="M14 2.4l3.5 7.1 7.8 1.1-5.6 5.5 1.3 7.8L14 20.2l-7 3.7 1.3-7.8-5.6-5.5 7.8-1.1L14 2.4z"
+                fill="url(#starGrad)" stroke="#9c5500" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M14 5.2l2.1 4.3-4.2.6L14 5.2z" fill="#ffffff" opacity="0.6"/>
         </svg>
         <span id="cntStars">0</span>
       </div>
@@ -50,21 +66,21 @@
           <div id="progFill"></div>
         </div>
       </div>
-      <div id="lvlLabel">Ур. 1 · Автобус</div>
+      <button id="lvlLabel" type="button" title="Выбрать уровень">Ур. 1 · Автобус</button>
     </div>
 
     <div class="hud-right">
       <button id="btnZoom" class="sq-btn" title="Приблизить / отдалить" aria-label="Отдалить">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="10.5" cy="10.5" r="6"/>
-          <line x1="15.2" y1="15.2" x2="20" y2="20"/>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10.5" cy="10.5" r="5.8"/>
+          <line x1="15" y1="15" x2="20" y2="20"/>
           <line x1="8" y1="10.5" x2="13" y2="10.5"/>
         </svg>
       </button>
       <button id="btnSound" class="sq-btn" title="Звук" aria-label="Звук">
         <svg id="icoSoundOn" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fff" stroke="none"/>
-          <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path d="M15.4 8.5a5 5 0 0 1 0 7"/>
           <path d="M18.6 5.8a9 9 0 0 1 0 12.4"/>
         </svg>
         <svg id="icoSoundOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -75,8 +91,8 @@
       </button>
       <button id="btnRestart" class="sq-btn" title="Заново" aria-label="Заново">
         <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-          <polyline points="3 3 3 8 8 8"/>
+          <path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3L3.5 8.2"/>
+          <polyline points="3.5 3.5 3.5 8.2 8.2 8.2"/>
         </svg>
       </button>
     </div>
@@ -86,13 +102,15 @@
 
   <div id="overlay" class="hidden">
     <div class="card">
+      <div id="ovBadge" class="ov-badge hidden"></div>
       <h2 id="ovTitle"></h2>
       <p id="ovText"></p>
+      <div id="ovGrid" class="ov-grid hidden"></div>
       <div id="ovBtns"></div>
     </div>
   </div>
 </div>
-<script src="game.js?v=4"></script>
+<script src="game.js?v=5"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
