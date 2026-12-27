@@ -1458,72 +1458,31 @@ function getExposedMap() {
   return { byColor, list };
 }
 
-// Edge-to-edge horizontal sweep (exact video mechanic from 15:56..16:32!):
-// Each blaster marches across the entire skyscraper from edge to edge (0 -> W-1 -> 0).
-// When it finds a matching front pillar at column c, it locks onto THAT 10-cube pillar until all 10 shots
-// for that pillar are dispatched, then IMMEDIATELY steps to c + dir (even if another pillar of the same color
-// slides forward behind c!), creating a crystal-clear horizontal demolition wave from edge to edge!
-function findHorizontalTarget(slotObj, slotIdx, advanceSweep = false) {
-  const color = slotObj.cannon.color;
-  const matches = (c) => {
-    if (c < 0 || c >= W) return false;
-    const f = columns[c]?.at(-1);
-    return !!(f && f.color === color && f.h > (f.reserved || 0));
+// Move sideways after each shot. Previewing the aim must not advance the sweep.
+function findHorizontalTarget(slot, advance = false) {
+  const matches = c => {
+    const front = columns[c]?.at(-1);
+    return front && front.color === slot.cannon.color && front.h > (front.reserved || 0);
   };
-
-  // Continue finishing the currently locked 10-cube front pillar (~0.55s) before stepping horizontally!
-  if (slotObj.lockedPillar && slotObj.lockedCol !== undefined) {
-    const lc = slotObj.lockedCol;
-    const curFront = columns[lc]?.at(-1);
-    if (curFront === slotObj.lockedPillar && curFront.color === color && curFront.h > (curFront.reserved || 0)) {
-      if (advanceSweep && curFront.h - (curFront.reserved || 0) <= 1) {
-        // The shot about to fire finishes this 10-cube pillar -> advance cursor horizontally to next column!
-        slotObj.lockedPillar = null;
-        let dir = slotObj.sweepDir || 1;
-        let next = lc + dir;
-        if (next < 0 || next >= W) {
-          dir = -dir;
-          next = Math.max(0, Math.min(W - 1, lc + dir));
-        }
-        slotObj.sweepDir = dir;
-        slotObj.sweepC = next;
-      }
-      return lc;
+  const last = slot.lastShotCol;
+  let dir = slot.sweepDir;
+  const scan = () => {
+    for (let c = last + dir; c >= 0 && c < W; c += dir) {
+      if (matches(c)) return c;
     }
-    slotObj.lockedPillar = null;
-  }
-
-  let dir = slotObj.sweepDir || 1;
-  const start = Math.max(0, Math.min(W - 1, Math.round(slotObj.sweepC ?? 0)));
-  const scan = (from, d) => {
-    for (let c = from; c >= 0 && c < W; c += d) if (matches(c)) return c;
     return -1;
   };
 
-  let chosen = scan(start, dir);
-  if (chosen < 0) {
+  let chosen = scan();
+  if (chosen < 0 && last >= 0) {
     dir = -dir;
-    chosen = scan(dir > 0 ? 0 : W - 1, dir);
+    chosen = scan();
+    // Only stay on the previous column when no other target is available.
+    if (chosen < 0 && matches(last)) return last;
   }
-  if (chosen < 0) return -1;
-
-  slotObj.sweepDir = dir;
-  if (advanceSweep) {
-    const f = columns[chosen].at(-1);
-    if (f.h - (f.reserved || 0) > 1) {
-      slotObj.lockedPillar = f;
-      slotObj.lockedCol = chosen;
-      slotObj.sweepC = chosen;
-    } else {
-      slotObj.lockedPillar = null;
-      let next = chosen + dir;
-      if (next < 0 || next >= W) {
-        dir = -dir;
-        next = Math.max(0, Math.min(W - 1, chosen + dir));
-      }
-      slotObj.sweepDir = dir;
-      slotObj.sweepC = next;
-    }
+  if (advance && chosen >= 0) {
+    slot.lastShotCol = chosen;
+    slot.sweepDir = dir;
   }
   return chosen;
 }
@@ -2185,10 +2144,8 @@ function launchSingle(col, row, pathCells) {
     muzzleFlash: 0,
     aimYaw: 0,
     targetAimYaw: 0,
-    sweepC: 0, // Always begin horizontal edge-to-edge sweep from left edge of skyscraper!
+    lastShotCol: -1,
     sweepDir: 1,
-    lockedPillar: null,
-    lockedCol: 0,
     shotParity: 0,
     cd: 0.02,
     orbSkip: 0,
@@ -2716,7 +2673,7 @@ function step(dt) {
         continue;
       }
 
-      const tgtCol = findHorizontalTarget(s, i, false);
+      const tgtCol = findHorizontalTarget(s);
       s.stuck = tgtCol < 0;
       const slotW = slotWorldPos(i);
       if (tgtCol >= 0) {
@@ -2738,7 +2695,7 @@ function step(dt) {
         const bulletDur = 0.22;
         let safety = 0;
         while (s.cd <= 0 && s.cannon.ammo > 0 && safety++ < 5) {
-          const tc = findHorizontalTarget(s, i, true);
+          const tc = findHorizontalTarget(s, true);
           if (tc < 0) { s.cd = 0; break; }
           const front = columns[tc].at(-1);
           if (!front || front.h <= (front.reserved || 0)) break;

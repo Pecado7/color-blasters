@@ -82,30 +82,25 @@ function regressions() {
   assert.equal(target.reserved, 0);
   assert.equal(cb.getState().remainingVoxels, s.totalVoxels - 2);
 
-  // Test 2: Edge-to-edge horizontal sweep across the entire skyscraper (0 -> 2 -> W-1),
-  // advancing horizontally after each pillar even if another pillar of the same color sits behind column 0!
-  cb.buildLevel(4);
-  s = cb.getState();
-  const sweepCol = s.queue[0][0].color;
-  const ends = [0, 2, s.W - 1];
-  s.columns.forEach((col, i) => {
-    col.at(-1).color = sweepCol + (ends.includes(i) ? 0 : 1);
-    if (ends.includes(i)) {
-      col.at(-1).h = 2;
-      if (col.length >= 2) col[col.length - 2].color = sweepCol; // same color waiting behind!
+  // Each shot moves sideways, even with full-height targets and gaps between colors.
+  for (const [left, right] of [[0, s.W - 1], [1, s.W - 3]]) {
+    cb.buildLevel(4);
+    s = cb.getState();
+    const gun = s.queue[0][0];
+    const middle = Math.floor(s.W / 2);
+    s.columns.forEach((col, i) => {
+      col.at(-1).color = [left, middle, right].includes(i) ? gun.color : gun.color + 1;
+    });
+    Object.assign(gun, { ice: 0, linkId: 0 });
+    assert(cb.tryLaunchFromQueue(0, 0));
+    const shots = new Set();
+    for (let i = 0; i < 160 && shots.size < 7; i++) {
+      tick(1);
+      for (const b of s.bullets) shots.add(b);
     }
-  });
-  Object.assign(s.queue[0][0], { ice: 0, linkId: 0 });
-  assert(cb.tryLaunchFromQueue(0, 0));
-  const seenCols = [];
-  const seenRefs = new Set();
-  for (let i = 0; i < 160 && seenCols.length < 8; i++) {
-    tick(1);
-    for (const b of s.bullets) {
-      if (!seenRefs.has(b)) { seenRefs.add(b); seenCols.push(b.col); }
-    }
+    assert.deepEqual(Array.from(shots, b => b.col), [left, middle, right, middle, left, middle, right]);
+    for (const b of shots) assert.equal(b.fy, b.ty);
   }
-  assert.deepEqual(seenCols.slice(0, 6), [0, 0, 2, 2, s.W - 1, s.W - 1]);
 
   // Test 3: Directional underground bunker dispenser driving hidden blasters out one-by-one into exit cell!
   cb.buildLevel(4);
