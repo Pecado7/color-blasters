@@ -13,14 +13,16 @@ body {
 #app {
   position: fixed; inset: 0;
   background:
-    radial-gradient(ellipse 88% 46% at 52% 28%, rgba(126, 114, 218, 0.34) 0%, rgba(72, 60, 158, 0) 70%),
-    linear-gradient(180deg, #5d51ab 0%, #463a91 28%, #312770 64%, #1f174d 100%);
+    radial-gradient(ellipse 92% 48% at 50% 24%, rgba(128, 118, 224, 0.34) 0%, rgba(68, 56, 152, 0) 70%),
+    linear-gradient(180deg, #5d52ad 0%, #44398f 32%, #2f256d 68%, #1d1649 100%);
 }
-#c {
+#gl, #c {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
   display: block;
 }
+#gl { pointer-events: none; z-index: 1; }
+#c { z-index: 2; }
 .hidden { display: none !important; }
 
 /* HUD */
@@ -79,7 +81,7 @@ body {
 #progFill {
   height: 100%; width: 0%;
   border-radius: 999px;
-  background: linear-gradient(180deg, #b8ff54 0%, #52de40 54%, #2cb32e 100%);
+  background: linear-gradient(90deg, #9cf74d 0%, #4de368 55%, #3ad1c9 100%);
   box-shadow: inset 0 2px 0 rgba(255,255,255,0.68);
   transition: width 0.16s ease-out;
 }
