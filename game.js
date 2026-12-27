@@ -80,6 +80,28 @@ function getShades(ci) {
 // HIGH-RESOLUTION PIXEL ARTS (22x22 & 24x24, H=14-15 layers!)
 // row=0 is TOP of picture (back), row=D-1 is BOTTOM (front firing wall)
 // ============================================================
+// Staggered stained-glass tiles. Each depth slice cuts the diamonds differently.
+function lanternMosaic() {
+  const bands = ['KWBbDg', 'YbDRWB', 'gRWBbK', 'BDgKYW'];
+  const grid = [];
+  for (let y = 0; y < 52; y++) {
+    const row = [];
+    const band = Math.floor(y / 13);
+    const colors = bands[band];
+    for (let x = 0; x < 40; x++) {
+      const u = x + (band % 2) * 5;
+      const dx = Math.abs(u % 10 - 4.5);
+      const dy = Math.abs(y % 13 - 6);
+      const tile = Math.floor(u / 10);
+      const ring = dx + dy * 0.75;
+      const tone = ring < 1.6 ? 1 : ring < 3.6 ? 3 : ring < 4.6 ? 0 : ring < 6 ? 2 : 4;
+      row.push(colors[(tone + tile + band) % colors.length]);
+    }
+    grid.push(row.join(''));
+  }
+  return { name: 'Витражи', h: 17, grid };
+}
+
 const ARTS = [
   // Level 1: Yellow School Bus over Colorful Street & Meadow (22x22x14)
   { name: 'Автобус', h: 14, grid: [
@@ -158,33 +180,8 @@ const ARTS = [
     'bbAAAAAAAAAAAAAAAAAAAAbb',
     'bbAAAAAAAAAAAAAAAAAAAAbb',
   ]},
-  // Level 4: Pixel Bunny on Sky & Purple (24x24x15 — Play Store #5!)
-  { name: 'Кролик', h: 15, grid: [
-    'bbbbWWbbbbbbbbbbbbWWbbbb',
-    'bbbWKKWbbbbbbbbbbWKKWbbb',
-    'bbbWKKWbbbbbbbbbbWKKWbbb',
-    'bbbWKKWbbbbbbbbbbWKKWbbb',
-    'bbbWKKWbbbbbbbbbbWKKWbbb',
-    'bbbWWWWbbbbbbbbbbWWWWbbb',
-    'bbbbWWWWWWWWWWWWWWWWbbbb',
-    'bbbWWWWWWWWWWWWWWWWWWbbb',
-    'bbbWWWDDWWWWWWWWDDWWWbbb',
-    'bbbWWWDDWWWWWWWWDDWWWbbb',
-    'bbbWWOOWWWWKKWWWWOOWWbbb',
-    'bbbWWOOWWWWKKWWWWOOWWbbb',
-    'bbbbWWWWWWWDDWWWWWWWbbbb',
-    'bbbbbWWWWWWWWWWWWWWbbbbb',
-    'PPPPbbWWWWWWWWWWWWbbPPPP',
-    'PPPPPbbWWWWWWWWWWbbPPPPP',
-    'PPPPPPbbWWWWWWWWbbPPPPPP',
-    'PPPPPPPbbWWWWWWbbPPPPPPP',
-    'PPPPPPPPPPPPPPPPPPPPPPPP',
-    'PPPPPPPPWPPWPPPPWPPWPPPP',
-    'PPPPPPPPWPPWPPPPWPPWPPPP',
-    'PPPPPPPPWPPWPPPPWPPWPPPP',
-    'PPPPPPPPWPPWPPPPWPPWPPPP',
-    'PPPPPPPPWPPWPPPPWPPWPPPP',
-  ]},
+  lanternMosaic(),
+
   // Level 5: Pink Retro Van on Grass & Sky (24x24x15 — Play Store #2!)
   { name: 'Ретро-фургон', h: 15, grid: [
     'bbbbbbbbbbbbbbbbbbbbbbbb',
@@ -390,6 +387,33 @@ const ARTS = [
     'TTCCCTTTTTTTTTTTTCCCTT',
     'TTCCCTTTTTTTTTTTTCCCTT',
     'TTCCCTTTTTTTTTTTTCCCTT',
+  ]},
+  // Level 13: Pixel Bunny on Sky & Purple (24x24x15 — Play Store #5!)
+  { name: 'Кролик', h: 15, grid: [
+    'bbbbWWbbbbbbbbbbbbWWbbbb',
+    'bbbWKKWbbbbbbbbbbWKKWbbb',
+    'bbbWKKWbbbbbbbbbbWKKWbbb',
+    'bbbWKKWbbbbbbbbbbWKKWbbb',
+    'bbbWKKWbbbbbbbbbbWKKWbbb',
+    'bbbWWWWbbbbbbbbbbWWWWbbb',
+    'bbbbWWWWWWWWWWWWWWWWbbbb',
+    'bbbWWWWWWWWWWWWWWWWWWbbb',
+    'bbbWWWDDWWWWWWWWDDWWWbbb',
+    'bbbWWWDDWWWWWWWWDDWWWbbb',
+    'bbbWWOOWWWWKKWWWWOOWWbbb',
+    'bbbWWOOWWWWKKWWWWOOWWbbb',
+    'bbbbWWWWWWWDDWWWWWWWbbbb',
+    'bbbbbWWWWWWWWWWWWWWbbbbb',
+    'PPPPbbWWWWWWWWWWWWbbPPPP',
+    'PPPPPbbWWWWWWWWWWbbPPPPP',
+    'PPPPPPbbWWWWWWWWbbPPPPPP',
+    'PPPPPPPbbWWWWWWbbPPPPPPP',
+    'PPPPPPPPPPPPPPPPPPPPPPPP',
+    'PPPPPPPPWPPWPPPPWPPWPPPP',
+    'PPPPPPPPWPPWPPPPWPPWPPPP',
+    'PPPPPPPPWPPWPPPPWPPWPPPP',
+    'PPPPPPPPWPPWPPPPWPPWPPPP',
+    'PPPPPPPPWPPWPPPPWPPWPPPP',
   ]},
 ];
 
@@ -1181,15 +1205,15 @@ function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
 // Shared 3D geometry metrics for enlarged foreground machine guns & firing pads
 function slotWorldSpan() {
   const xStart = -W * 0.49;
-  const xEnd   =  W * 0.31;
-  const zPos   =  D * 0.5 + W * 0.24;
+  const xEnd   =  W * 0.23;
+  const zPos   =  D * 0.5 + W * 0.213;
   const stepW  = (xEnd - xStart) / Math.max(1, MAX_SLOTS - 1);
   return { xStart, xEnd, zPos, stepW };
 }
 
 function cannonMetrics() {
   const { stepW } = slotWorldSpan();
-  const baseS = stepW * 0.33;
+  const baseS = stepW * 0.255;
   return {
     stepW,
     baseS,
@@ -1324,7 +1348,7 @@ function renderGL() {
     }
 
     // 3b. Dense horizontal-plane stream of 3D glossy machine-gun rounds (zero vertical parabola!)
-    const bulletR = W * 0.0065;
+    const bulletR = W * 0.0059;
     for (const b of bullets) {
       const t = Math.min(1, b.t);
       const wx = b.fx + (b.tx - b.fx) * t;
@@ -1431,6 +1455,7 @@ function chipColumn(c, spawnFx = true) {
 // LEVEL BUILDER (High-density ~58k-74k micro-cube skyscraper + massive bullet magazines!)
 // ============================================================
 function buildLevel(lvl) {
+  level = lvl;
   const art = lvl <= ARTS.length ? ARTS[lvl - 1] : generateProcArt(lvl);
   currentArtName = art.name;
   const grid = art.grid.length <= 26 ? upscaleGrid2x(art.grid) : art.grid;
@@ -1633,7 +1658,7 @@ function buildLevel(lvl) {
       const cn = queue[c][r];
       // Never freeze early wave cannons needed immediately to peel the outer wall!
       if (cn && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
-        cn.ice = 1 + ((rng() * Math.min(3, r + 1)) | 0);
+        cn.ice = lvl === 4 ? 5 : 1 + ((rng() * Math.min(3, r + 1)) | 0);
         placed++;
       }
     }
@@ -1830,7 +1855,7 @@ function tryLaunchFromQueue(col, row) {
   if (cn.ice > 0) {
     cn.shake = 0.24;
     sfxError();
-    showHint(`Лёд растает через ${cn.ice} ${cn.ice === 1 ? 'пушку' : 'пушки'}`);
+    showHint(`До оттаивания осталось пушек — ${cn.ice}`);
     return false;
   }
 
@@ -2269,28 +2294,58 @@ function triggerWin() {
   }, 480);
 }
 
+function offerSlot() {
+  if (status !== 'play' || maxSlots >= MAX_SLOTS) return;
+  status = 'offer';
+  const resume = () => { status = 'play'; hideOverlay(); };
+  showOverlay('Получить больше', 'Дополнительное место до конца уровня', [
+    { label: 'Открыть бесплатно', onClick: () => { resume(); useExtraSlot(); } },
+    { label: 'Назад', cls: 'gray', onClick: resume },
+  ], '+1');
+}
+
+function endAttempt() {
+  if (status !== 'lose') return;
+  status = 'retry';
+  sfxLose();
+  showOverlay(`Уровень ${level}`, 'Попытка закончилась. Новая попытка бесплатна.', [
+    { label: 'Переиграть', onClick: () => buildLevel(level) },
+  ], '−1 ❤️');
+}
+
 function triggerLose() {
   if (status !== 'play') return;
   status = 'lose';
-  sfxLose();
-  showOverlay(
-    'Слоты заполнены!',
-    'Ни одна пушка не достаёт до блоков своего цвета.\nОткрой дополнительный слот или попробуй снова.',
-    [
-      ...(maxSlots < MAX_SLOTS ? [{
-        label: '+1 слот (бесплатно)', cls: 'alt', onClick: () => {
-          status = 'play';
-          hideOverlay();
-          useExtraSlot();
-        }
-      }] : []),
-      { label: 'Заново', cls: '', onClick: () => buildLevel(level) },
-    ],
-    '😅'
-  );
+  const full = countFreeSlots() === 0;
+  const pct = Math.floor(100 * (totalVoxels - remainingVoxels) / totalVoxels);
+  const choices = [];
+  if (full && maxSlots < MAX_SLOTS) {
+    choices.push({ label: 'Продолжить · +1 слот', onClick: () => {
+      status = 'play';
+      hideOverlay();
+      useExtraSlot();
+    } });
+  }
+  if (boosters.smash > 0) {
+    choices.push({ label: 'Применить молоток', cls: 'alt', onClick: () => {
+      status = 'play';
+      hideOverlay();
+      deadlockTimer = 0;
+      useSmashBooster();
+    } });
+  }
+  choices.push({ label: 'Завершить попытку', cls: 'gray', onClick: endAttempt });
+  showOverlay(full ? 'Нет места!' : 'Нет доступных ходов',
+    'На передней стене нет подходящих цветов.', choices, '⏸');
+  const meter = document.getElementById('ovProgress');
+  meter.value = pct;
+  meter.classList.remove('hidden');
+  document.getElementById('ovText').textContent += `\nРазрушено ${pct}%`;
 }
 
 function openMenu() {
+  if (status !== 'play') return;
+  status = 'menu';
   const actEl = document.getElementById('ovActions');
   actEl.innerHTML = '';
 
@@ -2331,7 +2386,7 @@ function openMenu() {
   showOverlay(
     `Уровень ${level} · ${currentArtName}`,
     'Выбери любую 3D-фигуру или переиграй текущий уровень — без рекламы!',
-    [{ label: 'Продолжить', cls: 'gray', onClick: hideOverlay }],
+    [{ label: 'Продолжить', cls: 'gray', onClick: () => { status = 'play'; hideOverlay(); } }],
     '🎨',
     true,
     true
@@ -2351,7 +2406,7 @@ function resolveImpact(b, visual = true) {
     if (hit && hit.slid) sfxSlide();
     if (visual && b.fxBurst !== false) {
       const pt = project3D(b.tx, b.ty, b.tz);
-      spawnLiquidSplash(pt.x, pt.y, b.color, 2);
+      spawnSparkles(pt.x, pt.y, COL[b.color], 2);
       spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
     }
   } else {
@@ -2370,6 +2425,7 @@ function settleInFlight() {
 }
 
 function step(dt) {
+  if (status === 'menu' || status === 'offer' || status === 'lose' || status === 'retry') return;
   timeSec += dt;
   zoomLerp += ((zoomedOut ? 1 : 0) - zoomLerp) * Math.min(1, dt * 8.0);
   if (!draggingOrbit && !zoomedOut) targetOrbitYaw *= Math.pow(0.05, dt);
@@ -2448,7 +2504,7 @@ function step(dt) {
         s.cd -= dt;
         // Reference footage: approximately 15–22 shots a second per cannon.
         // A cube vanishes only when the corresponding visible shot arrives.
-        const fireInterval = 0.050;
+        const fireInterval = 0.064;
         const bulletDur = 0.22;
         let safety = 0;
         while (s.cd <= 0 && s.cannon.ammo > 0 && safety++ < 5) {
@@ -2489,7 +2545,8 @@ function step(dt) {
       triggerWin();
     }
 
-    if (!anyCanFire && !anyInFlight && remainingVoxels > 0 && (activeOccupied >= maxSlots || !hasAnyLegalQueueMove())) {
+    const emerging = !anyCanFire && !anyInFlight && queue.some(col => col.some(cn => cn && cn.rise > 0));
+    if (!emerging && !anyCanFire && !anyInFlight && remainingVoxels > 0 && (activeOccupied >= maxSlots || !hasAnyLegalQueueMove())) {
       deadlockTimer += dt;
       if (deadlockTimer > 1.1) triggerLose();
     } else {
@@ -2586,8 +2643,8 @@ function step(dt) {
   if (elC) elC.textContent = `${clearedCannons}/${totalCannons}`;
   if (elS) elS.textContent = `${stars}`;
   if (elP) {
-    const pct = totalCannons ? clearedCannons / totalCannons * 100 : 0;
-    elP.parentElement?.classList.toggle("hidden", !pct);
+    const pct = totalVoxels ? (1 - remainingVoxels / totalVoxels) * 100 : 0;
+    elP.parentElement?.classList.toggle("hidden", !clearedCannons);
     elP.style.width = `${pct.toFixed(1)}%`;
   }
 }
@@ -2650,13 +2707,14 @@ function computeLayout() {
 
   // True 3D Perspective Camera with exact projected bounding-box solver (accounting for LARGE foreground machine guns!)
   const aspect = cw / Math.max(1, ch);
-  const fovY = 30 * Math.PI / 180;
+  const portrait = aspect < 0.65 ? 1 - zoomLerp : 0;
+  const fovY = (30 - 16 * portrait) * Math.PI / 180;
   const tanHalfY = Math.tan(fovY * 0.5);
   const tanHalfX = tanHalfY * aspect;
   const proj = mat4Perspective(fovY, aspect, 1.0, 1600.0);
 
   // Elevated 3/4 camera framing panoramic front firing line & tall micro-voxel skyscraper
-  const yaw = 0.60 + orbitYaw;
+  const yaw = 0.60 + 0.055 * portrait + orbitYaw;
   const pitch = 0.61;
   const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   const dirX = -Math.sin(yaw) * cosP;
@@ -2720,8 +2778,8 @@ function computeLayout() {
   const topMargin = (aspect < 0.65 ? -40 : 10) + zoomLerp * 58;
   const botLimit = gridY - 14;
   const availH = Math.max(180, botLimit - topMargin);
-  const targetW = cw * ((aspect < 0.65 ? 1.55 : 0.92) - zoomLerp * 0.24);
-  const targetH = availH * ((aspect < 0.65 ? 1.035 : 0.98) - zoomLerp * 0.18);
+  const targetW = cw * ((aspect < 0.65 ? 1.83 - zoomLerp * 0.65 : 0.92) - zoomLerp * 0.24);
+  const targetH = availH * ((aspect < 0.65 ? 1.235 - zoomLerp * 0.105 : 0.98) - zoomLerp * 0.18);
 
   let dist = d0 * Math.max(probeW / targetW, probeH / targetH);
 
@@ -2733,7 +2791,7 @@ function computeLayout() {
     const curMidY = (b.allMinY + b.allMaxY) * 0.5;
     const wantMidX = cw * 0.5;
     const centerY = topMargin + availH * 0.51;
-    const anchor = aspect < 0.65 ? 1 - zoomLerp : 0;
+    const anchor = portrait;
     const wantMidY = centerY + (curMidY + botLimit - b.slMaxY - centerY) * anchor;
 
     const worldPerPxX = (2 * dist * tanHalfX) / cw;
@@ -3044,12 +3102,12 @@ function drawFiringSlots() {
     const wp = slotWorldPos(i);
     const isLockedExtra = i >= maxSlots;
     // The overlay is above WebGL. Keep occupied pads from masking the gun.
-    if (gl && slots[i] && !slots[i].arriving) continue;
+    const occupied = gl && slots[i] && !slots[i].arriving;
 
     ctx.save();
     traceProjectedPad(wp.x, wp.z, hw, hd, 0.32, 3);
     ctx.fillStyle = 'rgba(12, 7, 38, 0.36)';
-    ctx.fill();
+    if (!occupied) ctx.fill();
 
     traceProjectedPad(wp.x, wp.z, hw, hd, 0.32, 0);
     if (isLockedExtra) {
@@ -3083,7 +3141,7 @@ function drawFiringSlots() {
       ctx.stroke();
     } else {
       ctx.fillStyle = 'rgba(22, 15, 62, 0.44)';
-      ctx.fill();
+      if (!occupied) ctx.fill();
       ctx.strokeStyle = 'rgba(210, 204, 255, 0.65)';
       ctx.lineWidth = 2.0;
       ctx.stroke();
@@ -3144,11 +3202,11 @@ function drawFiringSlots() {
         ctx.globalAlpha = s.muzzleFlash * 0.9;
         ctx.fillStyle = '#fff9d6';
         ctx.beginPath();
-        ctx.arc(mf.x, mf.y, 7.2 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.arc(mf.x, mf.y, 4 * s.muzzleFlash, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(mf.x, mf.y, 4.2 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.arc(mf.x, mf.y, 2 * s.muzzleFlash, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -3591,7 +3649,7 @@ function onPointerDown(e) {
   if (maxSlots < MAX_SLOTS) {
     const sp = slotScreenCenter(MAX_SLOTS - 1);
     if (Math.hypot(px - sp.x, py - sp.y) <= layout.slotUnit * 0.72) {
-      useExtraSlot();
+      offerSlot();
       return;
     }
   }
@@ -3602,7 +3660,7 @@ function onPointerDown(e) {
     for (let i = 0; i < 3; i++) {
       const bx = boostX + i * (boostSize + boostGap);
       if (px >= bx - 3 && px <= bx + boostSize + 3) {
-        if (i === 0) useExtraSlot();
+        if (i === 0) offerSlot();
         else if (i === 1) useSmashBooster();
         else useFanBooster();
         return;
@@ -3665,6 +3723,7 @@ function updateHud(artName) {
 }
 
 function showOverlay(title, text, buttons, badge = '', showGrid = false, showActions = false) {
+  document.getElementById('ovProgress').classList.add('hidden');
   const bEl = document.getElementById('ovBadge');
   if (badge) { bEl.textContent = badge; bEl.classList.remove('hidden'); }
   else bEl.classList.add('hidden');
@@ -3695,9 +3754,11 @@ function hideOverlay() {
 // ============================================================
 function loop(ts) {
   if (!lastFrame) lastFrame = ts;
-  const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrame) / 1000));
+  // Keep firing cadence stable on slower displays without replaying a background tab.
+  const dt = Math.min(0.2, Math.max(0.001, (ts - lastFrame) / 1000));
   lastFrame = ts;
-  step(dt);
+  const steps = Math.ceil(dt / 0.04);
+  for (let i = 0; i < steps; i++) step(dt / steps);
   render();
   requestAnimationFrame(loop);
 }
@@ -3733,7 +3794,7 @@ if (typeof window !== 'undefined') {
     buildLevel,
     step,
     tryLaunchFromQueue,
-    useExtraSlot,
+    useExtraSlot, offerSlot,
     useSmashBooster,
     useFanBooster,
     getExposedMap,

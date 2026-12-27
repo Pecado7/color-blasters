@@ -10,10 +10,11 @@ const el = () => ({
   textContent: '',
   style: {},
   classList: { add() {}, remove() {}, toggle() {} },
-  addEventListener() {},
-  appendChild() {},
+  children: [],
+  addEventListener(type, fn) { this[type] = fn; },
+  appendChild(child) { this.children.push(child); },
   getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
-  set innerHTML(v) {},
+  set innerHTML(v) { this.children = []; },
   getContext: (kind) => kind === 'webgl' ? null : ctxStub,
   width: 390,
   height: 844,
@@ -128,6 +129,76 @@ function regressions() {
   console.log('OK: impact timing, reservations, sweep, hatches, boosters');
 }
 regressions();
+
+function checkLevelFour() {
+  cb.buildLevel(4);
+  const start = cb.getState();
+  const front = start.columns.map(col => col.at(-1).color);
+  assert.equal(start.totalCannons, 64);
+  assert.equal(start.buried.flat(2).length, 8);
+  assert(new Set(front).size >= 5);
+  assert(front.filter((color, i) => color !== front[i - 1]).length >= 10);
+  assert(start.columns.every(col => new Set(col.map(p => p.color)).size >= 5));
+  assert(start.queue.flat().some(g => g.mystery));
+  assert(start.queue.flat().some(g => g.linkId));
+  assert(start.queue.flat().some(g => g.ice === 5));
+  assert(cb.tryLaunchFromQueue(6, 0));
+  for (let n = 0; n < 100; n++) cb.step(.01);
+  const gun = start.slots[0].cannon;
+  for (let sec = 0; sec < 4; sec++) {
+    const initial = gun.ammo;
+    for (let n = 0; n < 100; n++) cb.step(.01);
+    assert([15, 16].includes(initial - gun.ammo));
+    checkBalance(cb.getState());
+  }
+  cb.offerSlot();
+  const paused = gun.ammo;
+  for (let n = 0; n < 60; n++) cb.step(.04);
+  assert.equal(gun.ammo, paused);
+  els.ovBtns.children[1].click();
+  assert.equal(cb.getState().maxSlots, 7);
+  assert.equal(cb.getState().status, 'play');
+
+  // Reach a real dead end with legal taps, without editing ammo or the board.
+  function lose() {
+    cb.buildLevel(4);
+    const moves = new Map([[0,[0,0]], [6,[0,1]], [12,[2,0]], [18,[6,0]],
+      [24,[1,0]], [30,[1,1]], [36,[5,0]], [912,[2,1]], [948,[1,2]]]);
+    for (let n = 0; n < 2000; n++) {
+      if (moves.has(n)) assert(cb.tryLaunchFromQueue(...moves.get(n)));
+      const state = cb.getState();
+      const moving = state.bullets.length || state.slots.some(s => s && (s.arriving || !s.stuck));
+      cb.step(.04);
+      if (moving || n <= 948) assert.equal(cb.getState().status, 'play');
+      if (cb.getState().status === 'lose') break;
+    }
+    const blocked = cb.getState();
+    assert.equal(blocked.status, 'lose');
+    assert.equal(blocked.bullets.length, 0);
+    assert.equal(blocked.slots.filter(s => s && s.stuck).length, 7);
+    assert.equal(els.ovProgress.value, Math.floor(100 * (1 - blocked.remainingVoxels / blocked.totalVoxels)));
+    checkBalance(blocked);
+  }
+  lose();
+  els.ovBtns.children[0].click();
+  assert.equal(cb.getState().status, 'play');
+  assert.equal(cb.getState().maxSlots, 8);
+  checkBalance(cb.getState());
+  lose();
+  els.ovBtns.children.at(-1).click();
+  assert.equal(cb.getState().status, 'retry');
+  els.ovBtns.children[0].click();
+  const reset = cb.getState();
+  assert.equal(reset.level, 4);
+  assert.equal(reset.status, 'play');
+  assert.equal(reset.maxSlots, 7);
+  assert.equal(reset.remainingVoxels, start.totalVoxels);
+  assert.equal(reset.buried.flat(2).length, 8);
+  assert.equal(reset.slots.filter(Boolean).length, 0);
+  checkBalance(reset);
+  console.log('OK: Lv4 mosaic, 15-16 shots/s, pause, deadlock, continue and retry');
+}
+checkLevelFour();
 
 const N = +process.argv[2] || 15;
 const firstLevel = +process.argv[3] || 1;

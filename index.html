@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div id="app">
@@ -94,13 +94,14 @@
       <div id="ovBadge" class="ov-badge hidden"></div>
       <h2 id="ovTitle"></h2>
       <p id="ovText"></p>
+      <progress id="ovProgress" class="hidden" max="100" aria-label="Разрушено"></progress>
       <div id="ovActions" class="ov-actions hidden"></div>
       <div id="ovGrid" class="ov-grid hidden"></div>
       <div id="ovBtns"></div>
     </div>
   </div>
 </div>
-<script src="game.js?v=11"></script>
+<script src="game.js?v=12"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
