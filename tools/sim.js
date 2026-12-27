@@ -187,11 +187,7 @@ function checkLevelFour() {
     checkBalance(cb.getState());
   }
   cb.offerSlot();
-  const paused = gun.ammo;
-  for (let n = 0; n < 60; n++) cb.step(.04);
-  assert.equal(gun.ammo, paused);
-  els.ovBtns.children[1].click();
-  assert.equal(cb.getState().maxSlots, 7);
+  assert.equal(cb.getState().maxSlots, 8);
   assert.equal(cb.getState().status, 'play');
 
   // Test deadlock overlay -> continue (+1 slot) -> retry flow
@@ -235,8 +231,6 @@ function checkLevelFour() {
   checkBalance(cb.getState());
   lose();
   els.ovBtns.children.at(-1).click();
-  assert.equal(cb.getState().status, 'retry');
-  els.ovBtns.children[0].click();
   const reset = cb.getState();
   assert.equal(reset.level, 4);
   assert.equal(reset.status, 'play');

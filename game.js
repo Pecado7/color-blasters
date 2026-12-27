@@ -2521,32 +2521,18 @@ function triggerWin() {
 }
 
 function offerSlot() {
-  if (status !== 'play' || maxSlots >= MAX_SLOTS) return;
-  status = 'offer';
-  const resume = () => { status = 'play'; hideOverlay(); };
-  showOverlay('Получить больше', 'Дополнительное место до конца уровня', [
-    { label: 'Открыть бесплатно', onClick: () => { resume(); useExtraSlot(); } },
-    { label: 'Назад', cls: 'gray', onClick: resume },
-  ], '+1');
-}
-
-function endAttempt() {
-  if (status !== 'lose') return;
-  status = 'retry';
-  sfxLose();
-  showOverlay(`Уровень ${level}`, 'Попытка закончилась. Новая попытка бесплатна.', [
-    { label: 'Переиграть', onClick: () => buildLevel(level) },
-  ], '−1 ❤️');
+  useExtraSlot();
 }
 
 function triggerLose() {
   if (status !== 'play') return;
   status = 'lose';
+  sfxLose();
   const full = countFreeSlots() === 0;
   const pct = Math.floor(100 * (totalVoxels - remainingVoxels) / totalVoxels);
   const choices = [];
   if (full && maxSlots < MAX_SLOTS) {
-    choices.push({ label: 'Продолжить · +1 слот', onClick: () => {
+    choices.push({ label: '+1 слот (продолжить)', cls: 'alt', onClick: () => {
       status = 'play';
       hideOverlay();
       useExtraSlot();
@@ -2560,13 +2546,12 @@ function triggerLose() {
       useSmashBooster();
     } });
   }
-  choices.push({ label: 'Завершить попытку', cls: 'gray', onClick: endAttempt });
-  showOverlay(full ? 'Нет места!' : 'Нет доступных ходов',
-    'На передней стене нет подходящих цветов.', choices, '⏸');
+  choices.push({ label: 'Заново', onClick: () => buildLevel(level) });
+  showOverlay(full ? 'Слоты заполнены!' : 'Нет доступных ходов',
+    `На передней стене нет подходящих цветов.\nРазрушено ${pct}%`, choices, '😅');
   const meter = document.getElementById('ovProgress');
   meter.value = pct;
   meter.classList.remove('hidden');
-  document.getElementById('ovText').textContent += `\nРазрушено ${pct}%`;
 }
 
 function openMenu() {
