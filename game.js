@@ -1204,7 +1204,7 @@ function computeLayout() {
     boostX, boostY, boostSize, boostGap,
     slotStartX, slotStartY, slotEndX, slotEndY,
     slotLen,
-    slotSize: Math.min(48, Math.max(32, slotLen / 6.1)),
+    slotSize: Math.min(46, Math.max(22, slotLen / 6.8)),
   };
 }
 
@@ -1534,42 +1534,125 @@ function drawFiringSlots() {
 function drawBoosters() {
   const { boostX, boostY, boostSize, boostGap } = layout;
   const items = [
-    { id: 'fan', label: 'Веер', icon: '🌀', count: boosters.fan, locked: false, col: '#5ec9ff' },
-    { id: 'pick', label: 'Прицел', icon: '🎯', count: boosters.pick, locked: false, col: '#ffd93b' },
-    { id: 'slot', label: '+Слот', icon: '➕', count: maxSlots < MAX_SLOTS ? 1 : 0, locked: maxSlots >= MAX_SLOTS, col: '#a2ff70' },
+    { id: 'fan', count: boosters.fan, locked: false, rim: '#4cc3ff', bevel: '#b9c8e8', badge: '#2998ff' },
+    { id: 'pick', count: boosters.pick, locked: false, rim: '#ffb92e', bevel: '#c9c2e0', badge: '#ff8a1f' },
+    { id: 'slot', count: maxSlots < MAX_SLOTS ? 1 : 0, locked: maxSlots >= MAX_SLOTS, rim: '#5ce052', bevel: '#c3d9c5', badge: '#37b83c' },
   ];
 
   items.forEach((b, i) => {
     const x = boostX + i * (boostSize + boostGap);
     const y = boostY;
+    const disabled = b.locked || b.count <= 0;
+    const cx = x + boostSize / 2;
+    const cy = y + boostSize / 2;
+    const r = boostSize * 0.28;
+
     ctx.save();
-    // Base card
-    ctx.fillStyle = b.locked || b.count <= 0 ? 'rgba(220,218,245,0.45)' : 'rgba(255,255,255,0.95)';
-    ctx.shadowColor = 'rgba(15,10,45,0.35)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    drawRoundedRect(x, y, boostSize, boostSize, 13);
+    // Drop shadow
+    ctx.fillStyle = 'rgba(14, 9, 44, 0.36)';
+    drawRoundedRect(x, y + 6, boostSize, boostSize, 14);
     ctx.fill();
-    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = b.locked || b.count <= 0 ? 'rgba(255,255,255,0.35)' : b.col;
-    ctx.lineWidth = 2.5;
+
+    // 3D bottom lip bevel
+    ctx.fillStyle = disabled ? '#9690b8' : b.bevel;
+    drawRoundedRect(x, y + 4, boostSize, boostSize, 14);
+    ctx.fill();
+
+    // Main glossy ceramic button face
+    const fg = ctx.createLinearGradient(0, y, 0, y + boostSize);
+    if (disabled) {
+      fg.addColorStop(0, '#c8c4de');
+      fg.addColorStop(1, '#a9a4c4');
+    } else {
+      fg.addColorStop(0, '#ffffff');
+      fg.addColorStop(0.7, '#f5f3ff');
+      fg.addColorStop(1, '#e1ddf5');
+    }
+    ctx.fillStyle = fg;
+    drawRoundedRect(x, y, boostSize, boostSize, 14);
+    ctx.fill();
+
+    // Crisp colored rim
+    ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.45)' : b.rim;
+    ctx.lineWidth = 2.6;
     ctx.stroke();
 
-    ctx.font = `${Math.round(boostSize * 0.48)}px system-ui`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.globalAlpha = b.locked || b.count <= 0 ? 0.45 : 1;
-    ctx.fillText(b.icon, x + boostSize / 2, y + boostSize / 2 + 1);
-    ctx.globalAlpha = 1;
+    // Top sheen
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    drawRoundedRect(x + 6, y + 4, boostSize - 12, boostSize * 0.26, 7);
+    ctx.fill();
 
-    // Count badge
-    if (!b.locked && b.count > 0) {
-      const bx = x + boostSize - 6, by = y + boostSize - 6;
-      ctx.fillStyle = '#2d9bff';
-      ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
+    // Custom vector icon
+    ctx.save();
+    ctx.translate(cx, cy - 1);
+    ctx.globalAlpha = disabled ? 0.42 : 1;
+
+    if (b.id === 'fan') {
+      // Glossy 3-blade cyan propeller fan (matching Play Store screenshot #1!)
+      for (let k = 0; k < 3; k++) {
+        ctx.save();
+        ctx.rotate((k * Math.PI * 2) / 3 - 0.35);
+        const pg = ctx.createLinearGradient(0, -r * 1.15, 0, 0);
+        pg.addColorStop(0, '#6be0ff');
+        pg.addColorStop(1, '#1c8fff');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.62, r * 0.44, r * 0.62, 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#125ba8';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#125ba8'; ctx.lineWidth = 1.8; ctx.stroke();
+    } else if (b.id === 'pick') {
+      // Glossy coral/gold target reticle
+      ctx.fillStyle = '#ff4f6a';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#a81e3b'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.64, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffbe2e';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2); ctx.fill();
+      // Little dart/sparkle arrow
+      ctx.strokeStyle = '#292056'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(r * 0.22, -r * 0.22); ctx.lineTo(r * 0.95, -r * 0.95); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.14, r * 0.13, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Chunky glossy green '+' extra slot icon
+      const g = ctx.createLinearGradient(0, -r, 0, r);
+      g.addColorStop(0, '#85f261');
+      g.addColorStop(1, '#2db830');
+      ctx.fillStyle = g;
+      drawRoundedRect(-r * 0.85, -r * 0.32, r * 1.7, r * 0.64, r * 0.22);
+      ctx.fill();
+      drawRoundedRect(-r * 0.32, -r * 0.85, r * 0.64, r * 1.7, r * 0.22);
+      ctx.fill();
+      ctx.strokeStyle = '#1b7a21';
+      ctx.lineWidth = 1.6;
+      drawRoundedRect(-r * 0.85, -r * 0.32, r * 1.7, r * 0.64, r * 0.22);
+      ctx.stroke();
+      drawRoundedRect(-r * 0.32, -r * 0.85, r * 0.64, r * 1.7, r * 0.22);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glossy circular count badge
+    if (!disabled) {
+      const bx = x + boostSize - 4;
+      const by = y + boostSize - 4;
+      ctx.fillStyle = 'rgba(15,10,45,0.28)';
+      ctx.beginPath(); ctx.arc(bx, by + 2, 10.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = b.badge;
+      ctx.beginPath(); ctx.arc(bx, by, 10.5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = '#fff';
-      ctx.font = '900 11px system-ui';
+      ctx.font = '900 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText(String(b.count), bx, by + 0.5);
     }
     ctx.restore();
@@ -1580,18 +1663,34 @@ function drawQueueGrid() {
   const { gridX, gridY, tileSize, gap } = layout;
   const exposed = getExposedMap().byColor;
 
-  // Draw white trays first
+  // Soft tray backing behind the whole white keycap grid
+  ctx.save();
+  ctx.fillStyle = 'rgba(18, 12, 52, 0.30)';
+  drawRoundedRect(gridX - 7, gridY - 6, layout.gridW + 14, layout.gridH + 16, 16);
+  ctx.fill();
+  ctx.restore();
+
+  // Draw chunky 3D white ceramic keycap tiles
   for (let r = 0; r < qRows; r++) {
     for (let c = 0; c < qCols; c++) {
       const x = gridX + c * (tileSize + gap);
       const y = gridY + r * (tileSize + gap);
-      ctx.fillStyle = 'rgba(255,255,255,0.96)';
-      drawRoundedRect(x, y + 3, tileSize, tileSize, 9);
-      ctx.fillStyle = 'rgba(20,14,55,0.28)';
+      // 3D bottom lip
+      ctx.fillStyle = '#c5bfe0';
+      drawRoundedRect(x, y + 3.5, tileSize, tileSize, 10);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.97)';
-      drawRoundedRect(x, y, tileSize, tileSize, 9);
+      // Main white face
+      const tg = ctx.createLinearGradient(0, y, 0, y + tileSize);
+      tg.addColorStop(0, '#ffffff');
+      tg.addColorStop(0.75, '#f6f4fc');
+      tg.addColorStop(1, '#e6e2f5');
+      ctx.fillStyle = tg;
+      drawRoundedRect(x, y, tileSize, tileSize, 10);
       ctx.fill();
+      // Inner subtle sheen
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
     }
   }
 
@@ -1797,9 +1896,13 @@ function hideHint() {
 
 function updateHud(artName) {
   const l = document.getElementById('lvlLabel');
-  if (l) l.textContent = `Ур. ${level}${artName ? ' · ' + artName : ''}`;
-  const b = document.getElementById('btnSound');
-  if (b) b.textContent = soundOn ? '🔊' : '🔇';
+  if (l && artName) l.textContent = `Ур. ${level} · ${artName}`;
+  const on = document.getElementById('icoSoundOn');
+  const off = document.getElementById('icoSoundOff');
+  if (on && off) {
+    on.classList.toggle('hidden', !soundOn);
+    off.classList.toggle('hidden', soundOn);
+  }
 }
 
 function showOverlay(title, text, buttons) {

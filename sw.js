@@ -1,4 +1,4 @@
-const CACHE = 'color-blasters-voxel-v3';
+const CACHE = 'color-blasters-voxel-v4';
 const ASSETS = [
   './',
   './index.html',
