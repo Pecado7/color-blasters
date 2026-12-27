@@ -251,6 +251,12 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
   cb.buildLevel(lv);
   let S = cb.getState();
 
+  // Verify underground hidden bunkers AND frozen blasters exist on EVERY level starting from Level 1!
+  const tunnelList = S.tunnels.flat().filter(Boolean);
+  assert(tunnelList.length >= 2, `Lv${lv} expected >= 2 underground bunkers`);
+  assert(tunnelList.reduce((sum, t) => sum + t.stack.length, 0) >= 8, `Lv${lv} expected >= 8 hidden underground blasters`);
+  assert(S.queue.flat().some(g => g && g.ice > 0), `Lv${lv} expected frozen blasters`);
+
   // 1. Verify exact cube-to-bullet parity across the entire skyscraper
   const voxByColor = {}, ammoByColor = {};
   let minAmmo = Infinity, maxAmmo = 0;

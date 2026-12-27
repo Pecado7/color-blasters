@@ -1608,16 +1608,16 @@ function buildLevel(lvl) {
   }
   remainingVoxels = totalVoxels;
 
-  // Queue grid + underground tunnel bunkers matching video HUD counts (Lv1: 38, Lv2: 50, Lv3: 60, Lv4+: 64 = 54 + 2x5!)
+  // Queue grid + underground tunnel bunkers active RIGHT FROM LEVEL 1!
   qCols = lvl === 1 ? 7 : 8;
-  qRows = lvl === 1 ? 5 : lvl === 2 ? 6 : 7;
+  qRows = lvl === 1 ? 6 : lvl === 2 ? 6 : 7;
   const tunnelSpecs = lvl === 1
-    ? [{ stackSize: 4 }]
+    ? [{ stackSize: 4 }, { stackSize: 4 }]
     : lvl === 2
-      ? [{ stackSize: 4 }]
+      ? [{ stackSize: 4 }, { stackSize: 4 }]
       : lvl === 3
-        ? [{ stackSize: 3 }, { stackSize: 3 }]
-        : [{ stackSize: 5 }, { stackSize: 5 }]; // 56 cells - 2 tunnel cells + 10 hidden = 64 total cannons!
+        ? [{ stackSize: 4 }, { stackSize: 4 }]
+        : [{ stackSize: 5 }, { stackSize: 5 }]; // Lv4+: 56 cells - 2 tunnel cells + 10 hidden = 64 total cannons!
 
   const openGridCells = qCols * qRows - tunnelSpecs.length;
   const hiddenTotal = tunnelSpecs.reduce((s, t) => s + t.stackSize, 0);
@@ -1807,9 +1807,9 @@ function buildLevel(lvl) {
     }
   }
 
-  // Special mechanics matching gameplay videos (Mystery '?', Golden Linked Pairs, Frosted Ice Cubes!)
+  // Special mechanics active from Level 1: Mystery '?', Golden Linked Pairs, and Glowing Frozen Ice Blasters!
   const isTunnelExit = (c, r) => placedTunnels.some(t => t.c + t.dx === c && t.r + t.dy === r);
-  if (lvl >= 2) {
+  {
     const mystCount = Math.min(7, 2 + Math.floor(lvl * 0.7));
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < mystCount; tries++) {
@@ -1819,8 +1819,8 @@ function buildLevel(lvl) {
       if (cn && !cn.mystery && cn.ice === 0) { cn.mystery = true; placed++; }
     }
   }
-  if (lvl >= 2) {
-    const linkPairs = Math.min(3, 1 + Math.floor((lvl - 1) / 2));
+  {
+    const linkPairs = Math.min(3, 1 + Math.floor(lvl / 2));
     let nextLink = 1;
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < linkPairs; tries++) {
@@ -1833,15 +1833,16 @@ function buildLevel(lvl) {
       }
     }
   }
-  if (lvl >= 3) {
-    const iceCount = Math.min(4, Math.floor((lvl - 1) / 2) + 1);
+  {
+    // Frozen blasters on EVERY level (2 on Lv1, 3 on Lv2-3, 3-4 on Lv4+)!
+    const iceCount = lvl === 1 ? 2 : Math.min(4, 2 + Math.floor(lvl / 2));
     let placed = 0;
-    for (let tries = 0; tries < 80 && placed < iceCount; tries++) {
-      const r = 2 + ((rng() * Math.max(1, qRows - 2)) | 0);
+    for (let tries = 0; tries < 100 && placed < iceCount; tries++) {
+      const r = 1 + ((rng() * Math.max(1, qRows - 2)) | 0);
       const c = (rng() * qCols) | 0;
       const cn = queue[c][r];
       if (cn && !isTunnelExit(c, r) && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
-        cn.ice = lvl === 4 && placed === 0 ? 5 : 2 + ((rng() * 3) | 0);
+        cn.ice = (lvl === 4 && placed === 0) ? 5 : (2 + ((rng() * 2) | 0));
         cn.maxIce = cn.ice;
         placed++;
       }
@@ -2132,11 +2133,29 @@ function tryLaunchFromQueue(col, row) {
   return true;
 }
 
+function crackNeighborIce(col, row) {
+  let cracked = false;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = col + dx, ny = row + dy;
+    const nb = queue[nx]?.[ny];
+    if (nb && nb.ice > 0) {
+      nb.ice--;
+      cracked = true;
+      if (layout.tileSize) {
+        const p = cellCenter(nx, ny);
+        spawnSparkles(p.x, p.y, '#7ce8ff', nb.ice === 0 ? 14 : 7);
+      }
+    }
+  }
+  if (cracked) sfxIce();
+}
+
 function releaseQueueCell(col, row) {
   const reserve = (!tunnels[col]?.[row]) && buried[col]?.[row];
   const next = reserve && reserve.shift();
   queue[col][row] = next || null;
   if (next) { next.rise = 0.30; next.riseDur = 0.30; }
+  crackNeighborIce(col, row);
   pumpTunnels(true);
 }
 
@@ -3633,7 +3652,7 @@ function drawQueueGrid() {
     }
   }
 
-  // Draw directional underground bunker tunnels (exact match to video (1,2) DOWN & (6,4) LEFT!)
+  // Draw directional underground bunker tunnels (matching high-res video frames f_lv3.png & f_lv4_start.png!)
   for (let r = 0; r < qRows; r++) {
     for (let c = 0; c < qCols; c++) {
       const tun = tunnels[c]?.[r];
@@ -3646,55 +3665,77 @@ function drawQueueGrid() {
       const rotMap = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
       ctx.rotate(rotMap[tun.dirIdx] || 0);
 
-      // 1. Recessed periwinkle-blue underground ramp pit opening toward +Y (exit side)
-      ctx.fillStyle = '#5e8ef0';
-      drawRoundedRect(-hs + 2, -hs + 2, tileSize - 4, tileSize - 4, 6.5);
-      ctx.fill();
-      ctx.fillStyle = '#253f82';
-      drawRoundedRect(-hs + 5, -hs * 0.12, tileSize - 10, hs * 1.02, 5);
+      // 1. Vivid sky-blue 3D arched garage portal & underground sloped ramp opening toward +Y
+      ctx.fillStyle = '#3b95f6';
+      drawRoundedRect(-hs + 1.5, -hs + 1.5, tileSize - 3, tileSize - 3, 7);
       ctx.fill();
 
-      // 2. Peek of the next hidden blaster waiting inside the underground ramp!
+      // White inner portal trim
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(-hs + 3, -hs * 0.16, tileSize - 6, hs * 1.08, 5.5);
+      ctx.stroke();
+
+      // Deep underground tunnel ramp interior
+      const rg = ctx.createLinearGradient(0, -hs * 0.16, 0, hs * 0.92);
+      rg.addColorStop(0, '#162c69');
+      rg.addColorStop(0.55, '#2b59b5');
+      rg.addColorStop(1, '#7fc2ff');
+      ctx.fillStyle = rg;
+      drawRoundedRect(-hs + 4, -hs * 0.14, tileSize - 8, hs * 1.02, 5);
+      ctx.fill();
+
+      // 2. Peek of the next hidden blaster (with ears & snout!) waiting inside the underground tunnel mouth!
       if (tun.stack.length > 0) {
         const nextSh = getShades(tun.stack[0].color);
         ctx.fillStyle = nextSh.dark;
-        drawRoundedRect(-hs * 0.56, hs * 0.02, hs * 1.12, hs * 0.68, 4.5);
+        drawRoundedRect(-hs * 0.58, hs * 0.04, hs * 1.16, hs * 0.64, 4.5);
         ctx.fill();
         ctx.fillStyle = nextSh.base;
-        drawRoundedRect(-hs * 0.56, -hs * 0.04, hs * 1.12, hs * 0.58, 4.5);
+        drawRoundedRect(-hs * 0.58, -hs * 0.04, hs * 1.16, hs * 0.56, 4.5);
         ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.42)';
-        drawRoundedRect(-hs * 0.40, 0, hs * 0.80, hs * 0.20, 2);
+        // Little ears peeking in tunnel
+        ctx.beginPath();
+        ctx.arc(-hs * 0.38, -hs * 0.06, hs * 0.13, 0, Math.PI * 2);
+        ctx.arc(hs * 0.38, -hs * 0.06, hs * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.50)';
+        drawRoundedRect(-hs * 0.40, 0.5, hs * 0.80, hs * 0.18, 2);
         ctx.fill();
       }
 
-      // 3. Glossy white/ice-blue arched bunker hood covering the back 56% of the cell
-      ctx.fillStyle = '#8cb0f8';
-      drawRoundedRect(-hs + 2, -hs + 2, tileSize - 4, tileSize * 0.58, 6.5);
+      // 3. Glossy 3D white/ice-lavender arched bunker roof covering the back 54% of the cell
+      ctx.fillStyle = '#6d9cf2';
+      drawRoundedRect(-hs + 1.5, -hs + 1.5, tileSize - 3, tileSize * 0.56, 7);
       ctx.fill();
-      const hg = ctx.createLinearGradient(0, -hs + 2, 0, hs * 0.06);
+      const hg = ctx.createLinearGradient(0, -hs + 2, 0, hs * 0.04);
       hg.addColorStop(0, '#ffffff');
-      hg.addColorStop(0.75, '#eef4ff');
-      hg.addColorStop(1, '#d6e4ff');
+      hg.addColorStop(0.68, '#f1f6ff');
+      hg.addColorStop(1, '#cfe0ff');
       ctx.fillStyle = hg;
-      drawRoundedRect(-hs + 3, -hs + 2.5, tileSize - 6, tileSize * 0.52, 5.5);
+      drawRoundedRect(-hs + 2.5, -hs + 2, tileSize - 5, tileSize * 0.50, 6);
       ctx.fill();
 
-      // Subtle directional exit chevron on the ramp lip
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      // Animated white directional exit chevron on the ramp floor
+      const pulseOff = Math.sin(timeSec * 5.5) * 1.4;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#1b3b82';
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, hs * 0.82);
-      ctx.lineTo(-4.5, hs * 0.64);
-      ctx.lineTo(4.5, hs * 0.64);
+      ctx.moveTo(0, hs * 0.86 + pulseOff);
+      ctx.lineTo(-5.5, hs * 0.63 + pulseOff);
+      ctx.lineTo(5.5, hs * 0.63 + pulseOff);
       ctx.closePath();
+      ctx.stroke();
       ctx.fill();
       ctx.restore();
 
-      // 4. Upright remaining hidden-cannon counter on the white bunker roof!
+      // 4. Crisp high-contrast WHITE digit with dark-navy outline on the bunker roof (exact match to f_lv3.png '5' & '4'!)
       if (tun.stack.length > 0) {
-        const offMap = [[0, -tileSize * 0.21], [tileSize * 0.20, 0], [0, tileSize * 0.21], [-tileSize * 0.20, 0]];
+        const offMap = [[0, -tileSize * 0.22], [tileSize * 0.20, 0], [0, tileSize * 0.22], [-tileSize * 0.20, 0]];
         const [ox, oy] = offMap[tun.dirIdx] || [0, 0];
-        drawOutlinedText(String(tun.stack.length), p.x + ox, p.y + oy, Math.round(tileSize * 0.40), '#4a77dc', '#ffffff', 3.5);
+        drawOutlinedText(String(tun.stack.length), p.x + ox, p.y + oy, Math.round(tileSize * 0.42), '#ffffff', '#1e2c66', 4.2);
       }
     }
   }
@@ -3745,35 +3786,58 @@ function drawQueueGrid() {
       }
 
       if (cn.ice > 0) {
-        // Translucent frosted cyan ice block that visibly melts/lowers as cannons clear (video 15:16 & 15:56)!
+        // Glowing neon-cyan translucent crystal ice block with visible frosted blaster inside (exact match to f_lv3.png & f_lv4_mid.png!)
         ctx.save();
-        const maxI = Math.max(cn.ice, cn.maxIce || 3);
-        const meltFrac = Math.max(0.46, cn.ice / maxI);
-        const iceH = (tileSize - 5.5) * meltFrac;
-        const iceY = y + tileSize - 3.5 - iceH;
+        const maxI = Math.max(cn.ice, cn.maxIce || 2);
+        const meltFrac = cn.ice >= maxI ? 1.0 : Math.max(0.54, cn.ice / maxI);
+        const iceH = (tileSize - 3) * meltFrac;
+        const iceY = y + tileSize - 1.5 - iceH;
 
-        ctx.fillStyle = 'rgba(46, 152, 238, 0.78)';
-        drawRoundedRect(x + 2 + wiggleX, iceY + 2.5, tileSize - 4, iceH, 7);
+        // Neon cyan outer frost glow halo (signature look from f_lv3.png!)
+        ctx.shadowColor = 'rgba(54, 224, 255, 0.88)';
+        ctx.shadowBlur = 7;
+        ctx.fillStyle = 'rgba(42, 178, 248, 0.45)';
+        drawRoundedRect(x + 1 + wiggleX, iceY + 1.5, tileSize - 2, iceH, 7.5);
         ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Translucent frosted cyan glass body letting the blaster color glow through
         const ig = ctx.createLinearGradient(x, iceY, x + tileSize, iceY + iceH);
-        ig.addColorStop(0, 'rgba(215, 248, 255, 0.74)');
-        ig.addColorStop(0.5, 'rgba(122, 214, 255, 0.56)');
-        ig.addColorStop(1, 'rgba(66, 168, 248, 0.72)');
+        ig.addColorStop(0, 'rgba(205, 248, 255, 0.64)');
+        ig.addColorStop(0.48, 'rgba(102, 214, 255, 0.46)');
+        ig.addColorStop(1, 'rgba(48, 170, 248, 0.66)');
         ctx.fillStyle = ig;
-        drawRoundedRect(x + 2 + wiggleX, iceY, tileSize - 4, iceH, 7);
+        drawRoundedRect(x + 1.5 + wiggleX, iceY, tileSize - 3, iceH, 7);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+        // Crisp crystalline diagonal glass highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
         ctx.beginPath();
-        ctx.moveTo(x + 5 + wiggleX, iceY + 2);
-        ctx.lineTo(x + tileSize * 0.46 + wiggleX, iceY + 2);
-        ctx.lineTo(x + 5 + wiggleX, iceY + iceH * 0.48);
+        ctx.moveTo(x + 5 + wiggleX, iceY + 2.5);
+        ctx.lineTo(x + tileSize * 0.50 + wiggleX, iceY + 2.5);
+        ctx.lineTo(x + 5 + wiggleX, iceY + iceH * 0.52);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
-        ctx.lineWidth = 2.0;
-        drawRoundedRect(x + 2.5 + wiggleX, iceY + 0.5, tileSize - 5, iceH - 1, 6.5);
+        // Fracture crack lines when partially thawed
+        if (cn.ice < maxI) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x + tileSize * 0.26 + wiggleX, iceY + 1);
+          ctx.lineTo(x + tileSize * 0.44 + wiggleX, iceY + iceH * 0.36);
+          ctx.lineTo(x + tileSize * 0.64 + wiggleX, iceY + iceH * 0.22);
+          ctx.stroke();
+        }
+
+        // Bright neon-cyan & white double crystal border
+        ctx.strokeStyle = '#5ee7ff';
+        ctx.lineWidth = 2.6;
+        drawRoundedRect(x + 1.5 + wiggleX, iceY + 0.5, tileSize - 3, iceH - 1, 7);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 1.2;
+        drawRoundedRect(x + 3 + wiggleX, iceY + 2, tileSize - 6, iceH - 4, 5.5);
         ctx.stroke();
         ctx.restore();
       }

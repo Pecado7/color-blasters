@@ -1,9 +1,9 @@
-const CACHE = 'color-blasters-voxel-v14';
+const CACHE = 'color-blasters-voxel-v15';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=14',
-  './game.js?v=14',
+  './style.css?v=15',
+  './game.js?v=15',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
@@ -18,13 +18,21 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('color-blasters-voxel-v') && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('color-blasters-voxel-') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
+// Network-first so opening/reloading ALWAYS delivers the latest update immediately, with full offline fallback!
 self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
   e.respondWith(
-    caches.match(e.request).then(res => res || fetch(e.request).catch(() => caches.match('./index.html')))
+    fetch(e.request)
+      .then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+        return res;
+      })
+      .catch(() => caches.match(e.request).then(res => res || caches.match('./index.html')))
   );
 });
