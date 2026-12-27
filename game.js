@@ -393,6 +393,32 @@ const ARTS = [
   ]},
 ];
 
+// EPX / Scale2x pixel-art upscaler: doubles horizontal X & Z resolution while smoothing diagonal corners
+function upscaleGrid2x(grid) {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const at = (r, c) => grid[Math.max(0, Math.min(rows - 1, r))][Math.max(0, Math.min(cols - 1, c))];
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    let topRow = '', botRow = '';
+    for (let c = 0; c < cols; c++) {
+      const P = at(r, c);
+      const A = at(r - 1, c);
+      const B = at(r, c + 1);
+      const C = at(r, c - 1);
+      const D = at(r + 1, c);
+      const p0 = (C === A && C !== D && A !== B) ? A : P;
+      const p1 = (A === B && A !== C && B !== D) ? B : P;
+      const p2 = (D === C && D !== B && C !== A) ? C : P;
+      const p3 = (B === D && B !== A && D !== C) ? D : P;
+      topRow += p0 + p1;
+      botRow += p2 + p3;
+    }
+    out.push(topRow, botRow);
+  }
+  return out;
+}
+
 function generateProcArt(lvl) {
   let s = (lvl * 7919 + 1337) >>> 0;
   const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -402,7 +428,7 @@ function generateProcArt(lvl) {
     const k = pool[(rand() * pool.length) | 0];
     if (!picked.includes(k)) picked.push(k);
   }
-  const N = 24;
+  const N = 48;
   const grid = [];
   const mode = lvl % 4;
   for (let r = 0; r < N; r++) {
@@ -412,15 +438,15 @@ function generateProcArt(lvl) {
       const mc = Math.min(c, N - 1 - c);
       const d = Math.hypot(r - (N - 1) / 2, c - (N - 1) / 2);
       let idx = 0;
-      if (mode === 0) idx = Math.floor(d * 0.65) % picked.length;
-      else if (mode === 1) idx = (Math.floor(mr / 2) + Math.floor(mc / 2)) % picked.length;
-      else if (mode === 2) idx = (Math.floor(Math.min(mr, mc) / 2) + (Math.floor((r + c) / 3) % 2)) % picked.length;
-      else idx = Math.floor(Math.abs(r - c) * 0.5 + Math.floor(d * 0.3)) % picked.length;
+      if (mode === 0) idx = Math.floor(d * 0.34) % picked.length;
+      else if (mode === 1) idx = (Math.floor(mr / 4) + Math.floor(mc / 4)) % picked.length;
+      else if (mode === 2) idx = (Math.floor(Math.min(mr, mc) / 4) + (Math.floor((r + c) / 6) % 2)) % picked.length;
+      else idx = Math.floor(Math.abs(r - c) * 0.25 + Math.floor(d * 0.16)) % picked.length;
       row += picked[idx];
     }
     grid.push(row);
   }
-  return { name: `Узор #${lvl}`, h: 14, grid };
+  return { name: `Узор #${lvl}`, h: 32, grid };
 }
 
 // ============================================================
@@ -513,10 +539,11 @@ try {
   maxUnlocked = Math.max(level, parseInt(localStorage.getItem('cbv_max_level') || String(level), 10));
 } catch (e) {}
 
-let W = 22, D = 22, H = 14;
+let W = 44, D = 44, H = 30;
 // columns[c] = array of { color, h } from back (0) to front (len - 1), ALWAYS flushed to r = D - 1!
 let columns = [];
 let colSlide = []; // smooth 3D slide offset (-1..0) along Z when front pillar finishes!
+let colDrop = [];  // smooth vertical gravity settle offset (+1..0) along Y when bottom cube is shot out horizontally!
 let totalVoxels = 0;
 let remainingVoxels = 0;
 let stars = 0;
@@ -770,10 +797,11 @@ function initGL() {
     }
   `;
 
-  // Unity URP-grade glossy beveled plastic voxel shader with Blinn-Phong specular!
+  // Unity URP-grade glossy beveled micro-voxel shader (fract(vUV) renders 30+ stacked cubes per single quad!)
   const fsrc = `
     precision mediump float;
     uniform vec3 uCamPos;
+    uniform float uMaxH;
     varying vec3 vNormal;
     varying vec3 vColor;
     varying vec2 vUV;
@@ -791,15 +819,16 @@ function initGL() {
       float leftW = max(-N.x, 0.0);
       float rightW = max(N.x, 0.0);
       float backW = max(-N.z, 0.0);
-      float shade = topW * 1.12 + frontW * 0.94 + leftW * 0.67 + rightW * 0.86 + backW * 0.66;
+      float shade = topW * 1.12 + frontW * 0.95 + leftW * 0.67 + rightW * 0.86 + backW * 0.66;
 
-      // Crisp procedural 3D micro-bevel on every 1x1 voxel face
-      float ex = min(vUV.x, 1.0 - vUV.x);
-      float ey = min(vUV.y, 1.0 - vUV.y);
+      // Crisp procedural 3D micro-bevel on every 1x1 micro-cube via fract(vUV)
+      vec2 cellUV = fract(vUV);
+      float ex = min(cellUV.x, 1.0 - cellUV.x);
+      float ey = min(cellUV.y, 1.0 - cellUV.y);
       float edge = min(ex, ey);
-      float seam = mix(0.82, 1.0, smoothstep(0.0, 0.085, edge));
-      float bevelHi = smoothstep(0.18, 0.06, min(1.0 - vUV.y, vUV.x)) * smoothstep(0.0, 0.06, edge);
-      float pillow = max(0.0, 1.0 - length(vUV - vec2(0.42, 0.60)) * 0.92);
+      float seam = mix(0.75, 1.0, smoothstep(0.0, 0.135, edge));
+      float bevelHi = smoothstep(0.24, 0.07, min(1.0 - cellUV.y, cellUV.x)) * smoothstep(0.0, 0.095, edge);
+      float pillow = max(0.0, 1.0 - length(cellUV - vec2(0.5, 0.5)) * 1.12);
       float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.16;
 
       // Lush cool royal-indigo shadow tint (never muddy gray/brown)
@@ -808,8 +837,8 @@ function initGL() {
 
       float aoFactor = mix(0.65, 1.0, vAO);
       vec3 col = baseCol * shade * seam * aoFactor;
-      col += vec3(1.0, 0.99, 0.96) * (bevelHi * 0.11 + pillow * 0.045 * (0.45 + topW * 0.55) + spec);
-      col *= (0.93 + clamp(vPos.y / 16.0, 0.0, 1.0) * 0.09);
+      col += vec3(1.0, 0.99, 0.96) * (bevelHi * 0.12 + pillow * 0.045 * (0.45 + topW * 0.55) + spec);
+      col *= (0.92 + clamp(vPos.y / max(16.0, uMaxH), 0.0, 1.0) * 0.10);
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -834,6 +863,7 @@ function initGL() {
   glProg.aAO     = gl.getAttribLocation(glProg, 'aAO');
   glProg.uMVP    = gl.getUniformLocation(glProg, 'uMVP');
   glProg.uCamPos = gl.getUniformLocation(glProg, 'uCamPos');
+  glProg.uMaxH   = gl.getUniformLocation(glProg, 'uMaxH');
 
   // Smooth glossy 3D Vinyl Toy Shader (for real 3D cannons, 3D glowing orbs & 3D tumbling debris!)
   const tvsrc = `
@@ -963,40 +993,41 @@ function buildVoxelMesh() {
     x1, y1, z1, ao1,
     x2, y2, z2, ao2,
     x3, y3, z3, ao3,
-    nx, ny, nz, r, g, b
+    nx, ny, nz, r, g, b,
+    u0 = 0, v0 = 0, u1 = 1, v1 = 1
   ) {
     ensureCap(6);
     // Triangle 1: 0, 1, 2
     meshBuf[ptr++] = x0; meshBuf[ptr++] = y0; meshBuf[ptr++] = z0;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 0;  meshBuf[ptr++] = 0;  meshBuf[ptr++] = ao0;
+    meshBuf[ptr++] = u0; meshBuf[ptr++] = v0; meshBuf[ptr++] = ao0;
 
     meshBuf[ptr++] = x1; meshBuf[ptr++] = y1; meshBuf[ptr++] = z1;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 1;  meshBuf[ptr++] = 0;  meshBuf[ptr++] = ao1;
+    meshBuf[ptr++] = u1; meshBuf[ptr++] = v0; meshBuf[ptr++] = ao1;
 
     meshBuf[ptr++] = x2; meshBuf[ptr++] = y2; meshBuf[ptr++] = z2;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 1;  meshBuf[ptr++] = 1;  meshBuf[ptr++] = ao2;
+    meshBuf[ptr++] = u1; meshBuf[ptr++] = v1; meshBuf[ptr++] = ao2;
 
     // Triangle 2: 0, 2, 3
     meshBuf[ptr++] = x0; meshBuf[ptr++] = y0; meshBuf[ptr++] = z0;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 0;  meshBuf[ptr++] = 0;  meshBuf[ptr++] = ao0;
+    meshBuf[ptr++] = u0; meshBuf[ptr++] = v0; meshBuf[ptr++] = ao0;
 
     meshBuf[ptr++] = x2; meshBuf[ptr++] = y2; meshBuf[ptr++] = z2;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 1;  meshBuf[ptr++] = 1;  meshBuf[ptr++] = ao2;
+    meshBuf[ptr++] = u1; meshBuf[ptr++] = v1; meshBuf[ptr++] = ao2;
 
     meshBuf[ptr++] = x3; meshBuf[ptr++] = y3; meshBuf[ptr++] = z3;
     meshBuf[ptr++] = nx; meshBuf[ptr++] = ny; meshBuf[ptr++] = nz;
     meshBuf[ptr++] = r;  meshBuf[ptr++] = g;  meshBuf[ptr++] = b;
-    meshBuf[ptr++] = 0;  meshBuf[ptr++] = 1;  meshBuf[ptr++] = ao3;
+    meshBuf[ptr++] = u0; meshBuf[ptr++] = v1; meshBuf[ptr++] = ao3;
   }
 
   const halfW = W * 0.5;
@@ -1007,6 +1038,7 @@ function buildVoxelMesh() {
     if (!col || col.length === 0) continue;
     const startR = D - col.length;
     const slideZ = colSlide[c] || 0;
+    const frontDrop = colDrop[c] || 0;
     const x0 = c - halfW;
     const x1 = x0 + 1;
 
@@ -1014,96 +1046,101 @@ function buildVoxelMesh() {
       const p = col[k];
       const h = p.h;
       if (h <= 0) continue;
+      const isFrontPillar = k === col.length - 1;
+      const dropY = isFrontPillar ? frontDrop : 0;
+      const yBot = dropY;
+      const yTop = h + dropY;
       const rIdx = startR + k;
       const z0 = rIdx - halfD + slideZ;
       const z1 = z0 + 1;
       const rgb = COL_RGB01[p.color];
       const cr = rgb[0], cg = rgb[1], cb = rgb[2];
 
-      // 1. TOP FACE (+Y, CCW when viewed from +Y: (x0,h,z1) -> (x1,h,z1) -> (x1,h,z0) -> (x0,h,z0))
+      // 1. TOP FACE (+Y)
       const aoTL = (heightAt(c - 1, rIdx) > h || heightAt(c, rIdx - 1) > h) ? 0.58 : 1.0;
       const aoTR = (heightAt(c + 1, rIdx) > h || heightAt(c, rIdx - 1) > h) ? 0.58 : 1.0;
       const aoBL = (heightAt(c - 1, rIdx) > h || heightAt(c, rIdx + 1) > h) ? 0.58 : 1.0;
       const aoBR = (heightAt(c + 1, rIdx) > h || heightAt(c, rIdx + 1) > h) ? 0.58 : 1.0;
       pushQuad(
-        x0, h, z1, aoBL,
-        x1, h, z1, aoBR,
-        x1, h, z0, aoTR,
-        x0, h, z0, aoTL,
-        0, 1, 0, cr, cg, cb
+        x0, yTop, z1, aoBL,
+        x1, yTop, z1, aoBR,
+        x1, yTop, z0, aoTR,
+        x0, yTop, z0, aoTL,
+        0, 1, 0, cr, cg, cb,
+        0, 0, 1, 1
       );
 
-      // Neighbor heights for visible wall culling!
-      // Note: if adjacent column is actively sliding, draw full side so no gap ever shows!
-      const slideDiffL = c > 0 && Math.abs((colSlide[c - 1] || 0) - slideZ) > 0.01;
-      const slideDiffR = c + 1 < W && Math.abs((colSlide[c + 1] || 0) - slideZ) > 0.01;
-      const hFront = k + 1 < col.length ? col[k + 1].h : 0;
-      const hBack  = k > 0 ? col[k - 1].h : 0;
+      // Neighbor heights for visible wall culling (disable culling along sliding/dropping seams so no gap peeks!)
+      const slideDiffL = c > 0 && (Math.abs((colSlide[c - 1] || 0) - slideZ) > 0.01 || (colDrop[c - 1] || 0) > 0.01 || dropY > 0.01);
+      const slideDiffR = c + 1 < W && (Math.abs((colSlide[c + 1] || 0) - slideZ) > 0.01 || (colDrop[c + 1] || 0) > 0.01 || dropY > 0.01);
+      const frontNeighborDropping = (k + 1 === col.length - 1) && frontDrop > 0.01;
+      const hFront = (k + 1 < col.length && !frontNeighborDropping) ? col[k + 1].h : 0;
+      const hBack  = (k > 0 && dropY <= 0.01) ? col[k - 1].h : 0;
       const hLeft  = slideDiffL ? 0 : heightAt(c - 1, rIdx);
       const hRight = slideDiffR ? 0 : heightAt(c + 1, rIdx);
 
-      // 2. FRONT-RIGHT WALL (+Z, facing cannons!) — emit 1x1 voxel cubes for crisp bevel lines!
-      if (h > hFront) {
+      // 2. FRONT-RIGHT WALL (+Z, facing machine guns!) — single quad with tiled fract(vUV) micro-cubes!
+      const wy0F = Math.max(yBot, hFront);
+      if (yTop > wy0F) {
         const occL = heightAt(c - 1, rIdx + 1);
         const occR = heightAt(c + 1, rIdx + 1);
-        for (let y = hFront; y < h; y++) {
-          const aoL = occL > y ? 0.62 : 1.0;
-          const aoR = occR > y ? 0.62 : 1.0;
-          const botAO = y === 0 ? 0.86 : 1.0;
-          pushQuad(
-            x0, y,     z1, aoL * botAO,
-            x1, y,     z1, aoR * botAO,
-            x1, y + 1, z1, aoR,
-            x0, y + 1, z1, aoL,
-            0, 0, 1, cr, cg, cb
-          );
-        }
+        const aoL = occL > wy0F ? 0.72 : 1.0;
+        const aoR = occR > wy0F ? 0.72 : 1.0;
+        const botAO = wy0F <= 0.05 ? 0.86 : 1.0;
+        pushQuad(
+          x0, wy0F, z1, aoL * botAO,
+          x1, wy0F, z1, aoR * botAO,
+          x1, yTop, z1, aoR,
+          x0, yTop, z1, aoL,
+          0, 0, 1, cr, cg, cb,
+          0, wy0F - yBot, 1, yTop - yBot
+        );
       }
 
       // 3. FRONT-LEFT WALL (-X)
-      if (h > hLeft) {
+      const wy0L = Math.max(yBot, hLeft);
+      if (yTop > wy0L) {
         const occB = heightAt(c - 1, rIdx - 1);
         const occF = heightAt(c - 1, rIdx + 1);
-        for (let y = hLeft; y < h; y++) {
-          const aoB = occB > y ? 0.64 : 1.0;
-          const aoF = occF > y ? 0.64 : 1.0;
-          const botAO = y === 0 ? 0.86 : 1.0;
-          pushQuad(
-            x0, y,     z0, aoB * botAO,
-            x0, y,     z1, aoF * botAO,
-            x0, y + 1, z1, aoF,
-            x0, y + 1, z0, aoB,
-            -1, 0, 0, cr, cg, cb
-          );
-        }
+        const aoB = occB > wy0L ? 0.74 : 1.0;
+        const aoF = occF > wy0L ? 0.74 : 1.0;
+        const botAO = wy0L <= 0.05 ? 0.86 : 1.0;
+        pushQuad(
+          x0, wy0L, z0, aoB * botAO,
+          x0, wy0L, z1, aoF * botAO,
+          x0, yTop, z1, aoF,
+          x0, yTop, z0, aoB,
+          -1, 0, 0, cr, cg, cb,
+          0, wy0L - yBot, 1, yTop - yBot
+        );
       }
 
-      // 4. RIGHT WALL (+X, visible when peeking or in stepped canyons!)
-      if (h > hRight) {
-        for (let y = hRight; y < h; y++) {
-          const botAO = y === 0 ? 0.88 : 1.0;
-          pushQuad(
-            x1, y,     z1, botAO,
-            x1, y,     z0, botAO,
-            x1, y + 1, z0, 1.0,
-            x1, y + 1, z1, 1.0,
-            1, 0, 0, cr, cg, cb
-          );
-        }
+      // 4. RIGHT WALL (+X)
+      const wy0R = Math.max(yBot, hRight);
+      if (yTop > wy0R) {
+        const botAO = wy0R <= 0.05 ? 0.88 : 1.0;
+        pushQuad(
+          x1, wy0R, z1, botAO,
+          x1, wy0R, z0, botAO,
+          x1, yTop, z0, 1.0,
+          x1, yTop, z1, 1.0,
+          1, 0, 0, cr, cg, cb,
+          0, wy0R - yBot, 1, yTop - yBot
+        );
       }
 
-      // 5. BACK WALL (-Z, visible in stepped canyons)
-      if (h > hBack) {
-        for (let y = hBack; y < h; y++) {
-          const botAO = y === 0 ? 0.88 : 1.0;
-          pushQuad(
-            x1, y,     z0, botAO,
-            x0, y,     z0, botAO,
-            x0, y + 1, z0, 1.0,
-            x1, y + 1, z0, 1.0,
-            0, 0, -1, cr, cg, cb
-          );
-        }
+      // 5. BACK WALL (-Z)
+      const wy0B = Math.max(yBot, hBack);
+      if (yTop > wy0B) {
+        const botAO = wy0B <= 0.05 ? 0.88 : 1.0;
+        pushQuad(
+          x1, wy0B, z0, botAO,
+          x0, wy0B, z0, botAO,
+          x0, yTop, z0, 1.0,
+          x1, yTop, z0, 1.0,
+          0, 0, -1, cr, cg, cb,
+          0, wy0B - yBot, 1, yTop - yBot
+        );
       }
     }
   }
@@ -1112,8 +1149,8 @@ function buildVoxelMesh() {
   gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
   gl.bufferData(gl.ARRAY_BUFFER, meshBuf.subarray(0, ptr), gl.DYNAMIC_DRAW);
 
-  // Update ground shadow quad
-  const pad = 2.0;
+  // Update ground shadow quad proportional to skyscraper footprint
+  const pad = Math.max(2.5, W * 0.085);
   const shVerts = new Float32Array([
     -halfW - pad, -0.04,  halfD + pad, 0, 1,
      halfW + pad, -0.04,  halfD + pad, 1, 1,
@@ -1140,22 +1177,48 @@ function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
-// Render a true 3D glossy vinyl cannon character standing on its 3D perspective floor pad!
+// Shared 3D geometry metrics for enlarged foreground machine guns & firing pads
+function slotWorldSpan() {
+  const xStart = -W * 0.73;
+  const xEnd   =  W * 0.29;
+  const zPos   =  D * 0.5 + W * 0.27;
+  const stepW  = (xEnd - xStart) / Math.max(1, MAX_SLOTS - 1);
+  return { xStart, xEnd, zPos, stepW };
+}
+
+function cannonMetrics() {
+  const { stepW } = slotWorldSpan();
+  const baseS = stepW * 0.48; // ~2x larger 3D machine guns (~9.5 micro-cubes wide!)
+  return {
+    stepW,
+    baseS,
+    padHW: stepW * 0.46,
+    padHD: stepW * 0.50,
+    muzzleY: 0.05 + baseS * 0.96,
+    muzzleDist: baseS * 2.15,
+    badgeY: 0.05 + baseS * 0.42,
+    badgeZ: baseS * 1.24,
+  };
+}
+
+// Render a large, beefy 3D glossy vinyl machine-gun blaster aiming strictly in the horizontal plane!
 function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, scaleMul = 1.0) {
   const rgb = COL_RGB01[colorIdx];
-  const darkRgb = [rgb[0] * 0.72, rgb[1] * 0.72, rgb[2] * 0.74];
-  const boreRgb = [0.11, 0.06, 0.22];
+  const darkRgb = [rgb[0] * 0.68, rgb[1] * 0.68, rgb[2] * 0.72];
+  const hiRgb = [Math.min(1, rgb[0] * 1.15 + 0.08), Math.min(1, rgb[1] * 1.15 + 0.08), Math.min(1, rgb[2] * 1.15 + 0.08)];
+  const boreRgb = [0.09, 0.05, 0.19];
 
-  const baseS = (W * 0.82) / (MAX_SLOTS - 1) * 0.34 * scaleMul;
+  const cm = cannonMetrics();
+  const baseS = cm.baseS * scaleMul;
   const bounce = Math.sin(landBounce * Math.PI);
-  const sqX = 1.0 + recoil * 0.08 + bounce * 0.16;
-  const sqY = 1.0 - recoil * 0.07 - bounce * 0.14;
-  const sqZ = 1.0 - recoil * 0.09 + bounce * 0.12;
+  const sqX = 1.0 + recoil * 0.07 + bounce * 0.15;
+  const sqY = 1.0 - recoil * 0.05 - bounce * 0.13;
+  const sqZ = 1.0 - recoil * 0.08 + bounce * 0.12;
 
-  // Recoil slides slightly backward along its facing vector
-  const rx = wx + Math.sin(aimYaw) * recoil * 0.45;
-  const rz = wz + Math.cos(aimYaw) * recoil * 0.45;
-  const ry = wy + baseS * 1.15 + Math.sin(bob) * 0.08;
+  // Horizontal-plane recoil kick straight back along barrel axis
+  const rx = wx + Math.sin(aimYaw) * recoil * (baseS * 0.18);
+  const rz = wz + Math.cos(aimYaw) * recoil * (baseS * 0.18);
+  const ry = wy + baseS * 1.04 + Math.sin(bob) * (baseS * 0.025);
 
   const cosA = Math.cos(aimYaw), sinA = Math.sin(aimYaw);
   const toW = (lx, ly, lz) => [
@@ -1164,29 +1227,41 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
     rz + (-lx * sinA + lz * cosA) * baseS,
   ];
 
-  // 1. Plump 3D rounded cube torso
-  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.15 * sqX, baseS * 1.02 * sqY, baseS * 1.12 * sqZ), rgb, 1.0);
+  // 1. Large plump 3D armored vinyl torso
+  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.18 * sqX, baseS * 1.02 * sqY, baseS * 1.15 * sqZ), rgb, 1.0);
 
-  // 2. 4 cute 3D stubby paws underneath
-  const pawCoords = [[-0.68, -0.92, -0.58], [0.68, -0.92, -0.58], [-0.68, -0.92, 0.58], [0.68, -0.92, 0.58]];
+  // 2. 4 sturdy 3D grip paws on the pad
+  const pawCoords = [[-0.72, -0.92, -0.60], [0.72, -0.92, -0.60], [-0.72, -0.92, 0.60], [0.72, -0.92, 0.60]];
   for (const [lx, ly, lz] of pawCoords) {
     const [px, py, pz] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.34, baseS * 0.28, baseS * 0.34), darkRgb, 0.85);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.36, baseS * 0.29, baseS * 0.36), darkRgb, 0.85);
   }
 
-  // 3. 2 cute 3D rounded vinyl ears on upper back corners
-  const earCoords = [[-0.68, 1.02, 0.24], [0.68, 1.02, 0.24]];
+  // 3. 2 chunky 3D vinyl ears/crests on upper back corners
+  const earCoords = [[-0.70, 1.02, 0.24], [0.70, 1.02, 0.24]];
   for (const [lx, ly, lz] of earCoords) {
     const [ex, ey, ez] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.34, baseS * 0.46, baseS * 0.32), rgb, 1.0);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.36, baseS * 0.48, baseS * 0.34), rgb, 1.0);
   }
 
-  // 4. Protruding 3D cylindrical cannon snout pointing straight toward the voxel wall (-Z local)
-  const [bx, by, bz] = toW(0, 0.08, -0.82);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, 1.05);
-  // Dark recessed barrel bore
-  const [mx, my, mz] = toW(0, 0.08, -1.68);
-  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.36, baseS * 0.36, baseS * 0.14), boreRgb, 0.1);
+  // 4. Heavy-duty horizontal machine-gun barrel assembly (mantlet collar + twin gatling barrels + heavy muzzle brake)
+  const recoilShift = recoil * 0.16;
+  const [cx, cy, cz] = toW(0, -0.08, -0.82 + recoilShift * 0.5);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(cx, cy, cz, aimYaw, baseS * 0.74, baseS * 0.64, baseS * 0.38), darkRgb, 0.95);
+
+  // Main heavy horizontal barrel + twin side machine-gun cooling/gatling tubes
+  const [bx, by, bz] = toW(0, -0.08, -0.95 + recoilShift);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.60, baseS * 0.56, baseS * 1.12), rgb, 1.08);
+  for (const side of [-0.36, 0.36]) {
+    const [sx, sy, sz] = toW(side, -0.06, -0.92 + recoilShift);
+    drawToyPart(TOY_MESH.barrel, makeModelMat(sx, sy, sz, aimYaw, baseS * 0.22, baseS * 0.22, baseS * 1.04), hiRgb, 1.1);
+  }
+
+  // Flared front muzzle brake collar & deep dark recessed bore
+  const [fx, fy, fz] = toW(0, -0.08, -1.84 + recoilShift);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(fx, fy, fz, aimYaw, baseS * 0.68, baseS * 0.64, baseS * 0.28), hiRgb, 1.15);
+  const [mx, my, mz] = toW(0, -0.08, -2.14 + recoilShift);
+  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.44, baseS * 0.40, baseS * 0.14), boreRgb, 0.1);
 }
 
 function renderGL() {
@@ -1217,6 +1292,7 @@ function renderGL() {
     gl.useProgram(glProg);
     gl.uniformMatrix4fv(glProg.uMVP, false, mvpMatrix);
     gl.uniform3f(glProg.uCamPos, camEye[0], camEye[1], camEye[2]);
+    gl.uniform1f(glProg.uMaxH, H);
     gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
     const stride = 48;
     gl.enableVertexAttribArray(glProg.aPos);
@@ -1246,14 +1322,15 @@ function renderGL() {
       draw3DCannon(wp.x, 0.05, wp.z, s.aimYaw || 0, s.cannon.color, s.recoil, s.landBounce, s.bob, 1.0);
     }
 
-    // 3b. True 3D glossy spherical bullet orbs flying into the voxel wall!
+    // 3b. Dense horizontal-plane stream of 3D glossy machine-gun rounds (zero vertical parabola!)
+    const bulletR = Math.max(0.45, W * 0.0135);
     for (const b of bullets) {
       const t = Math.min(1, b.t);
       const wx = b.fx + (b.tx - b.fx) * t;
-      const wy = b.fy + (b.ty - b.fy) * t + Math.sin(t * Math.PI) * 1.45;
+      const wy = b.fy + (b.ty - b.fy) * t;
       const wz = b.fz + (b.tz - b.fz) * t;
       const rgb = COL_RGB01[b.color];
-      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, 0, 0.44, 0.44, 0.44), rgb, 1.35);
+      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, b.yaw || 0, bulletR * 0.92, bulletR * 0.88, bulletR * 1.32), rgb, 1.38);
     }
 
     // 3c. True 3D tumbling voxel debris cubes bursting off the wall!
@@ -1285,28 +1362,77 @@ function getExposedMap() {
   return { byColor, list };
 }
 
-function findBestTarget(color, slotIdx) {
-  const targetC = (slotIdx / Math.max(1, maxSlots - 1)) * (W - 1);
-  let bestC = -1;
-  let bestScore = Infinity;
+// Horizontal-plane sweeping target selector: rakes left-to-right and right-to-left across exposed base columns!
+function findHorizontalTarget(slotObj, slotIdx, advanceSweep = false) {
+  const color = slotObj.cannon.color;
+  const homeC = (slotIdx / Math.max(1, maxSlots - 1)) * (W - 1);
+  if (slotObj.sweepC === undefined) slotObj.sweepC = homeC;
+  if (!slotObj.sweepDir) slotObj.sweepDir = slotIdx % 2 === 0 ? 1 : -1;
+
+  // Find nearest exposed front column matching color
+  let anchorC = -1;
+  let bestDist = Infinity;
   for (let c = 0; c < W; c++) {
     const col = columns[c];
     if (!col || col.length === 0) continue;
     const front = col[col.length - 1];
     if (front && front.color === color && front.h > 0) {
-      // Favor pillars already partially chipped so we finish & slide them cleanly, plus aligned columns!
-      const partialBonus = front.h < H ? -3.5 : 0;
-      const score = Math.abs(c - targetC) * 0.8 + partialBonus + (D - col.length) * 0.08;
-      if (score < bestScore) {
-        bestScore = score;
-        bestC = c;
+      const d = Math.abs(c - slotObj.sweepC) + Math.abs(c - homeC) * 0.12 + (D - col.length) * 0.04;
+      if (d < bestDist) {
+        bestDist = d;
+        anchorC = c;
       }
     }
   }
-  return bestC;
+  if (anchorC < 0) return -1;
+
+  // Expand contiguous horizontal band [segL..segR] of matching front columns
+  const matches = (c) => {
+    if (c < 0 || c >= W) return false;
+    const col = columns[c];
+    if (!col || col.length === 0) return false;
+    const f = col[col.length - 1];
+    return !!(f && f.color === color && f.h > 0);
+  };
+  let segL = anchorC, segR = anchorC;
+  while (matches(segL - 1)) segL--;
+  while (matches(segR + 1)) segR++;
+
+  // Find tallest layer in this horizontal band so we mow evenly across the horizontal row!
+  let segMaxH = 0;
+  for (let c = segL; c <= segR; c++) {
+    const fh = columns[c][columns[c].length - 1].h;
+    if (fh > segMaxH) segMaxH = fh;
+  }
+
+  const pickInDir = (startC, dir) => {
+    for (let c = startC; c >= segL && c <= segR; c += dir) {
+      const fh = columns[c][columns[c].length - 1].h;
+      if (fh === segMaxH) return c;
+    }
+    return -1;
+  };
+
+  let chosen = pickInDir(anchorC, slotObj.sweepDir);
+  if (chosen < 0) {
+    slotObj.sweepDir = -slotObj.sweepDir;
+    chosen = pickInDir(anchorC, slotObj.sweepDir);
+  }
+  if (chosen < 0) chosen = anchorC;
+
+  if (advanceSweep) {
+    const nextC = chosen + slotObj.sweepDir;
+    if (nextC < segL || nextC > segR) {
+      slotObj.sweepDir = -slotObj.sweepDir;
+      slotObj.sweepC = Math.max(segL, Math.min(segR, chosen + slotObj.sweepDir));
+    } else {
+      slotObj.sweepC = nextC;
+    }
+  }
+  return chosen;
 }
 
-// Consume 1 voxel from the front pillar of column c (slides column forward when h hits 0!)
+// Consume 1 micro-cube from the BOTTOM of column c in the horizontal firing plane (stack above drops by gravity!)
 function chipColumn(c, spawnFx = true) {
   const col = columns[c];
   if (!col || col.length === 0) return null;
@@ -1314,7 +1440,6 @@ function chipColumn(c, spawnFx = true) {
   if (!front || front.h <= 0) return null;
 
   const color = front.color;
-  const hitY = front.h - 0.5;
   front.h--;
   remainingVoxels--;
   meshDirty = true;
@@ -1322,15 +1447,20 @@ function chipColumn(c, spawnFx = true) {
   const slideZ = colSlide[c] || 0;
   const wx = c - W * 0.5 + 0.5;
   const wz = D * 0.5 + slideZ;
+  const hitY = Math.min(Math.max(0.8, front.h + 0.5), cannonMetrics().muzzleY);
 
   let slid = false;
   if (front.h <= 0) {
     col.pop();
+    colDrop[c] = 0;
     if (col.length > 0) {
-      // Smoothly glide the entire remaining column forward by 1 voxel!
-      colSlide[c] = Math.max(-1.6, (colSlide[c] || 0) - 1.0);
+      // Smoothly glide the entire remaining column forward horizontally by 1 micro-cube!
+      colSlide[c] = Math.max(-1.8, (colSlide[c] || 0) - 1.0);
       slid = true;
     }
+  } else {
+    // Upper cubes settle downward by gravity into the horizontal firing line!
+    colDrop[c] = Math.min(0.92, (colDrop[c] || 0) + 0.82);
   }
 
   if (spawnFx) {
@@ -1341,18 +1471,19 @@ function chipColumn(c, spawnFx = true) {
 }
 
 // ============================================================
-// LEVEL BUILDER (Exact ammo parity + front-exposed queue!)
+// LEVEL BUILDER (High-density ~58k-74k micro-cube skyscraper + massive bullet magazines!)
 // ============================================================
 function buildLevel(lvl) {
   const art = lvl <= ARTS.length ? ARTS[lvl - 1] : generateProcArt(lvl);
   currentArtName = art.name;
-  const grid = art.grid;
+  const grid = art.grid.length <= 26 ? upscaleGrid2x(art.grid) : art.grid;
   D = grid.length;
   W = grid[0].length;
-  H = art.h || 14;
+  H = (art.h || 14) <= 18 ? Math.round((art.h || 14) * 2.15) : art.h;
 
   columns = Array.from({ length: W }, () => []);
   colSlide = new Float32Array(W);
+  colDrop = new Float32Array(W);
   totalVoxels = 0;
   const colorTotals = {};
   const colorDepthSum = {};
@@ -1371,9 +1502,9 @@ function buildLevel(lvl) {
   }
   remainingVoxels = totalVoxels;
 
-  // Mosaic grid size matching Play Store screenshots (7x4 -> 7x5 -> 8x6)
+  // Mosaic grid size keeping machine-gun tiles large & bold while giving massive 1200-2500+ bullet magazines!
   qCols = lvl <= 3 ? 7 : 8;
-  const desiredRows = lvl <= 2 ? 4 : lvl <= 5 ? 5 : 6;
+  const desiredRows = lvl <= 3 ? 5 : 6;
   const targetCannons = qCols * desiredRows;
 
   const rng = makeRng(lvl * 48271 + 911);
@@ -1411,28 +1542,75 @@ function buildLevel(lvl) {
     totalChunks++;
   }
 
-  const allCannons = [];
+  // Build per-color magazine queues with exact voxel-to-bullet parity
+  const buckets = {};
   let nextId = 1;
   for (const rc of rawPerColor) {
     const base = Math.floor(rc.tot / rc.count);
     let rem = rc.tot - base * rc.count;
-    const isFront = colorMaxRow[rc.ci] === D - 1;
-    const avgDepth = colorDepthSum[rc.ci] / rc.tot;
+    buckets[rc.ci] = [];
     for (let i = 0; i < rc.count; i++) {
       const ammo = base + (rem > 0 ? 1 : 0);
       if (rem > 0) rem--;
-      const frontBonus = isFront ? (i === 0 ? 14 : i === 1 ? 7 : 2.5) : 0;
-      const priority = frontBonus + avgDepth - i * 1.25 + (rng() - 0.5) * 2.4;
-      allCannons.push({
+      buckets[rc.ci].push({
         id: nextId++,
         color: rc.ci,
         ammo,
         maxAmmo: ammo,
-        priority,
+        wave: 0,
+        priority: 0,
         mystery: false,
         ice: 0,
         linkId: 0,
       });
+    }
+  }
+
+  // Trace actual front-to-back (r = D-1 -> 0) exposure wave so needed colors are never unfairly buried 5 rows deep!
+  const seenVox = {};
+  const emittedIdx = {};
+  let waveStep = 0;
+  for (const rc of rawPerColor) { seenVox[rc.ci] = 0; emittedIdx[rc.ci] = 0; }
+
+  const allCannons = [];
+  for (let r = D - 1; r >= 0; r--) {
+    // Randomize column scan per depth slice so left/right colors interleave naturally
+    const colOrder = Array.from({ length: W }, (_, i) => i);
+    for (let i = W - 1; i > 0; i--) {
+      const j = (rng() * (i + 1)) | 0;
+      [colOrder[i], colOrder[j]] = [colOrder[j], colOrder[i]];
+    }
+    for (const c of colOrder) {
+      const ci = IDX[grid[r][c]] || IDX.C;
+      seenVox[ci] += H;
+      const list = buckets[ci];
+      while (emittedIdx[ci] < list.length) {
+        const idxInColor = emittedIdx[ci];
+        // Trigger cannon emission as soon as ~35% of its voxel slice starts appearing on the firing front
+        let prevSum = 0;
+        for (let k = 0; k < idxInColor; k++) prevSum += list[k].ammo;
+        const triggerAt = prevSum + list[idxInColor].ammo * 0.35;
+        if (seenVox[ci] >= triggerAt || r === 0) {
+          const cn = list[idxInColor];
+          cn.wave = waveStep++;
+          // Local tactical puzzle shuffle (~1.1 rows) without burying outer-shell colors at the bottom
+          cn.priority = -cn.wave + (rng() - 0.5) * (qCols * 1.15);
+          allCannons.push(cn);
+          emittedIdx[ci]++;
+        } else {
+          break;
+        }
+      }
+    }
+  }
+  // Safety flush any remaining cannons
+  for (const rc of rawPerColor) {
+    const list = buckets[rc.ci];
+    while (emittedIdx[rc.ci] < list.length) {
+      const cn = list[emittedIdx[rc.ci]++];
+      cn.wave = waveStep++;
+      cn.priority = -cn.wave;
+      allCannons.push(cn);
     }
   }
 
@@ -1481,14 +1659,15 @@ function buildLevel(lvl) {
     }
   }
   if (lvl >= 3) {
-    const iceCount = Math.min(5, Math.floor((lvl - 1) / 2) + 1);
+    const iceCount = Math.min(4, Math.floor((lvl - 1) / 2) + 1);
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < iceCount; tries++) {
       const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
       const c = (rng() * qCols) | 0;
       const cn = queue[c][r];
-      if (cn && cn.ice === 0 && !cn.linkId && !cn.mystery) {
-        cn.ice = 1 + ((rng() * Math.min(4, 1 + Math.floor(lvl / 2))) | 0);
+      // Never freeze early wave cannons needed immediately to peel the outer wall!
+      if (cn && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
+        cn.ice = 1 + ((rng() * Math.min(3, r + 1)) | 0);
         placed++;
       }
     }
@@ -1617,6 +1796,27 @@ function firstFreeSlot() {
   return -1;
 }
 
+function hasAnyLegalQueueMove() {
+  const free = countFreeSlots();
+  if (free <= 0) return false;
+  const acc = computeAccessible();
+  for (let c = 0; c < qCols; c++) {
+    for (let r = 0; r < qRows; r++) {
+      const cn = queue[c][r];
+      if (!cn || cn.ice > 0) continue;
+      if (cn.linkId) {
+        const partner = findLinkedPartner(c, r, cn.linkId);
+        if (partner) {
+          if (free >= 2 && partner.cannon.ice === 0 && (acc[c][r] || acc[partner.col][partner.row])) return true;
+          continue;
+        }
+      }
+      if (acc[c][r]) return true;
+    }
+  }
+  return false;
+}
+
 function revealAccessibleMysteries(withFx = true) {
   const acc = computeAccessible();
   for (let c = 0; c < qCols; c++) {
@@ -1743,7 +1943,10 @@ function launchSingle(col, row, pathCells) {
     muzzleFlash: 0,
     aimYaw: 0,
     targetAimYaw: 0,
-    cd: 0.04,
+    sweepC: (si / Math.max(1, maxSlots - 1)) * (W - 1),
+    sweepDir: si % 2 === 0 ? 1 : -1,
+    shotParity: 0,
+    cd: 0.03,
     orbSkip: 0,
     arriving: dur,
     arriveDur: dur,
@@ -1799,10 +2002,11 @@ function useSmashBooster() {
   sfxBooster();
   shakeTime = 0.24;
 
-  // Remove up to ~160 voxels of targetColor from front-most occurrences across columns!
+  // Remove proportional chunk of targetColor micro-cubes from front-most occurrences across columns!
   let blasted = 0;
-  const maxBlast = Math.min(220, Math.max(120, H * 10));
-  for (let pass = 0; pass < 4 && blasted < maxBlast; pass++) {
+  const maxBlast = Math.round(H * W * 0.46);
+  const cmB = cannonMetrics();
+  for (let pass = 0; pass < 5 && blasted < maxBlast; pass++) {
     for (let c = 0; c < W && blasted < maxBlast; c++) {
       const col = columns[c];
       for (let k = col.length - 1; k >= 0 && blasted < maxBlast; k--) {
@@ -1810,15 +2014,20 @@ function useSmashBooster() {
           const take = Math.min(col[k].h, maxBlast - blasted);
           const wx = c - W * 0.5 + 0.5;
           const wz = (D - col.length + k) - D * 0.5 + 0.5;
-          const pt = project3D(wx, col[k].h * 0.6, wz);
-          spawnLiquidSplash(pt.x, pt.y, targetColor, 4);
+          if (c % 2 === 0) {
+            const pt = project3D(wx, cmB.muzzleY, wz);
+            spawnLiquidSplash(pt.x, pt.y, targetColor, 3);
+            spawn3DDebris(wx, cmB.muzzleY, wz, targetColor, 1);
+          }
 
           col[k].h -= take;
           remainingVoxels -= take;
           blasted += take;
           if (col[k].h <= 0) {
             col.splice(k, 1);
-            if (col.length > 0) colSlide[c] = Math.max(-1.6, (colSlide[c] || 0) - 0.8);
+            if (col.length > 0) colSlide[c] = Math.max(-1.8, (colSlide[c] || 0) - 0.9);
+          } else if (k === col.length - 1) {
+            colDrop[c] = 0.85;
           }
           meshDirty = true;
           break;
@@ -1848,10 +2057,11 @@ function useFanBooster() {
   sfxBooster();
   shakeTime = 0.26;
 
-  // Sweep the ENTIRE front wall across ~10-12 columns!
+  // Sweep the front wall horizontally across ~55% of columns!
   const colorUsed = {};
   let destroyed = 0;
-  const maxCols = Math.min(W, 12);
+  const maxCols = Math.max(12, Math.round(W * 0.55));
+  const cmF = cannonMetrics();
   let swept = 0;
   for (let c = 0; c < W && swept < maxCols; c++) {
     const col = columns[c];
@@ -1860,10 +2070,15 @@ function useFanBooster() {
     if (front && front.h > 0) {
       const h = front.h;
       const color = front.color;
-      const pt = project3D(c - W * 0.5 + 0.5, h * 0.65, D * 0.5);
-      spawnLiquidSplash(pt.x, pt.y, color, 5);
+      if (c % 2 === 0) {
+        const wx = c - W * 0.5 + 0.5;
+        const pt = project3D(wx, cmF.muzzleY, D * 0.5);
+        spawnLiquidSplash(pt.x, pt.y, color, 4);
+        spawn3DDebris(wx, cmF.muzzleY, D * 0.5, color, 2);
+      }
       col.pop();
-      if (col.length > 0) colSlide[c] = Math.max(-1.6, (colSlide[c] || 0) - 1.0);
+      colDrop[c] = 0;
+      if (col.length > 0) colSlide[c] = Math.max(-1.8, (colSlide[c] || 0) - 1.0);
       remainingVoxels -= h;
       colorUsed[color] = (colorUsed[color] || 0) + h;
       destroyed += h;
@@ -1996,21 +2211,21 @@ function spawnVictoryConfetti() {
 }
 
 function spawn3DDebris(wx, wy, wz, color, count = 2) {
-  if (debris3D.length > 90) return;
+  if (debris3D.length > 160) return;
   for (let i = 0; i < count; i++) {
     debris3D.push({
-      x: wx + (Math.random() - 0.5) * 0.6,
-      y: wy + (Math.random() - 0.5) * 0.4,
-      z: wz + 0.25,
-      vx: (Math.random() - 0.5) * 8.5,
-      vy: 3.5 + Math.random() * 6.5,
-      vz: 2.5 + Math.random() * 6.5,
+      x: wx + (Math.random() - 0.5) * 0.9,
+      y: Math.max(0.4, wy + (Math.random() - 0.5) * 0.7),
+      z: wz + 0.35,
+      vx: (Math.random() - 0.5) * 15.5,
+      vy: 4.5 + Math.random() * 9.5,
+      vz: 4.0 + Math.random() * 11.0,
       rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
-      vrx: (Math.random() - 0.5) * 12, vry: (Math.random() - 0.5) * 12, vrz: (Math.random() - 0.5) * 12,
-      size: 0.45 + Math.random() * 0.35,
+      vrx: (Math.random() - 0.5) * 14, vry: (Math.random() - 0.5) * 14, vrz: (Math.random() - 0.5) * 14,
+      size: 0.55 + Math.random() * 0.42,
       color,
-      life: 0.42 + Math.random() * 0.26,
-      maxLife: 0.68,
+      life: 0.38 + Math.random() * 0.24,
+      maxLife: 0.62,
     });
   }
 }
@@ -2151,21 +2366,27 @@ function step(dt) {
     }
   }
 
-  // Smoothly slide forward any columns whose front pillar was just cleared!
-  let anySlide = false;
-  const slideDecay = Math.exp(-11.0 * dt);
+  // Smoothly slide forward any columns whose front pillar was just cleared,
+  // and drop upper micro-cubes vertically by gravity as the bottom horizontal plane is shot out!
+  let anyVoxelAnim = false;
+  const slideDecay = Math.exp(-12.0 * dt);
   for (let c = 0; c < W; c++) {
     if (colSlide[c] < -0.002) {
       colSlide[c] *= slideDecay;
       if (colSlide[c] > -0.005) colSlide[c] = 0;
-      anySlide = true;
+      anyVoxelAnim = true;
+    }
+    if (colDrop[c] > 0.002) {
+      colDrop[c] = Math.max(0, colDrop[c] - dt * 19.0);
+      anyVoxelAnim = true;
     }
   }
-  if (anySlide) meshDirty = true;
+  if (anyVoxelAnim) meshDirty = true;
 
   let activeOccupied = 0;
   let anyCanFire = false;
   const anyInFlight = bullets.length > 0;
+  const cm = cannonMetrics();
 
   if (status === 'play') {
     for (let i = 0; i < maxSlots; i++) {
@@ -2173,8 +2394,8 @@ function step(dt) {
       if (!s) continue;
       activeOccupied++;
       s.bob += dt * 4.8;
-      if (s.recoil > 0) s.recoil = Math.max(0, s.recoil - dt * 8.0);
-      if (s.muzzleFlash > 0) s.muzzleFlash = Math.max(0, s.muzzleFlash - dt * 12.0);
+      if (s.recoil > 0) s.recoil = Math.max(0, s.recoil - dt * 10.0);
+      if (s.muzzleFlash > 0) s.muzzleFlash = Math.max(0, s.muzzleFlash - dt * 14.0);
       if (s.landBounce > 0) s.landBounce = Math.max(0, s.landBounce - dt * 5.5);
 
       if (s.arriving > 0) {
@@ -2189,28 +2410,32 @@ function step(dt) {
         continue;
       }
 
-      const tgtCol = findBestTarget(s.cannon.color, i);
+      const tgtCol = findHorizontalTarget(s, i, false);
       s.stuck = tgtCol < 0;
       const slotW = slotWorldPos(i);
       if (tgtCol >= 0) {
         const tgtWx = tgtCol - W * 0.5 + 0.5;
         const tgtWz = D * 0.5;
-        // Smoothly rotate 3D cannon barrel toward the exact targeted column!
-        s.targetAimYaw = Math.max(-0.85, Math.min(0.85, Math.atan2(slotW.x - tgtWx, slotW.z - tgtWz)));
+        // Smoothly pan 3D machine-gun barrel strictly in the horizontal plane across the skyscraper base!
+        s.targetAimYaw = Math.max(-0.98, Math.min(0.98, Math.atan2(slotW.x - tgtWx, slotW.z - tgtWz)));
       } else {
         s.targetAimYaw = 0;
       }
-      s.aimYaw = (s.aimYaw || 0) + ((s.targetAimYaw || 0) - (s.aimYaw || 0)) * Math.min(1, dt * 14);
+      s.aimYaw = (s.aimYaw || 0) + ((s.targetAimYaw || 0) - (s.aimYaw || 0)) * Math.min(1, dt * 18);
 
       if (tgtCol >= 0) {
         anyCanFire = true;
         s.cd -= dt;
-        // High-speed hypnotic chewing (~56 voxels/sec per cannon!) with crisp spaced orb stream!
-        while (s.cd <= 0 && s.cannon.ammo > 0) {
-          const tc = findBestTarget(s.cannon.color, i);
-          if (tc < 0) break;
-          s.cd += 0.018;
-          s.recoil = 0.85;
+        // High-RPM machine-gun fire (~355 bullets/sec per gun!) raking horizontally across the skyscraper base!
+        const fireInterval = 0.0028;
+        const bulletDur = 0.175;
+        let safety = 0;
+        while (s.cd <= 0 && s.cannon.ammo > 0 && safety++ < 48) {
+          const tc = findHorizontalTarget(s, i, true);
+          if (tc < 0) { s.cd = 0; break; }
+          const subElapsed = -s.cd;
+          s.cd += fireInterval;
+          s.recoil = 0.92;
           s.muzzleFlash = 1.0;
 
           const hit = chipColumn(tc, false);
@@ -2218,20 +2443,27 @@ function step(dt) {
           s.cannon.ammo--;
           if (hit.slid) sfxSlide();
 
-          // Emit 1 crisp 3D glossy orb every 2 voxels so the stream is clean & dotted (4-5 orbs in air!)
-          s.orbSkip = (s.orbSkip + 1) % 2;
-          if (s.orbSkip === 0 || s.cannon.ammo === 0 || hit.slid) {
-            const yaw = s.aimYaw || 0;
+          // Dense twin-stream horizontal machine-gun tracer burst (~20-24 visible 3D bullets in mid-air per gun!)
+          s.orbSkip = (s.orbSkip + 1) % 3;
+          if (s.orbSkip === 0 || s.cannon.ammo === 0) {
+            const aimToHit = Math.max(-0.98, Math.min(0.98, Math.atan2(slotW.x - hit.wx, slotW.z - hit.wz)));
+            const yaw = (s.aimYaw || 0) * 0.45 + aimToHit * 0.55;
+            s.shotParity = (s.shotParity || 0) ^ 1;
+            const sideOff = (s.shotParity ? 1 : -1) * cm.baseS * 0.16;
+            const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+            const muzzY = cm.muzzleY + ((s.orbSkip + s.shotParity) % 2 === 0 ? 0.08 : -0.08);
             bullets.push({
-              fx: slotW.x - Math.sin(yaw) * 1.4,
-              fy: 1.45,
-              fz: slotW.z - Math.cos(yaw) * 1.4,
+              fx: slotW.x - sinY * cm.muzzleDist + cosY * sideOff,
+              fy: muzzY,
+              fz: slotW.z - cosY * cm.muzzleDist - sinY * sideOff,
               tx: hit.wx,
-              ty: hit.wy,
+              ty: muzzY, // strictly flat horizontal trajectory!
               tz: hit.wz,
+              yaw,
+              fxBurst: (s.shotParity === 0),
               color: s.cannon.color,
-              t: 0,
-              dur: 0.16,
+              t: Math.min(0.88, Math.max(0, subElapsed / bulletDur)),
+              dur: bulletDur,
             });
           }
         }
@@ -2245,7 +2477,7 @@ function step(dt) {
       triggerWin();
     }
 
-    if (activeOccupied >= maxSlots && !anyCanFire && !anyInFlight && remainingVoxels > 0) {
+    if (!anyCanFire && !anyInFlight && remainingVoxels > 0 && (activeOccupied >= maxSlots || !hasAnyLegalQueueMove())) {
       deadlockTimer += dt;
       if (deadlockTimer > 1.1) triggerLose();
     } else {
@@ -2253,7 +2485,7 @@ function step(dt) {
     }
   }
 
-  // Bullets
+  // Bullets (horizontal-plane impacts right along the base of the skyscraper!)
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.t += dt / b.dur;
@@ -2262,14 +2494,16 @@ function step(dt) {
       if (now - lastHitTime < 0.24) hitCombo++; else hitCombo = 0;
       lastHitTime = now;
       sfxHit(hitCombo);
-      const pt = project3D(b.tx, b.ty, b.tz);
-      spawnLiquidSplash(pt.x, pt.y, b.color, 3);
-      spawn3DDebris(b.tx, b.ty, b.tz, b.color, 2);
+      if (b.fxBurst !== false) {
+        const pt = project3D(b.tx, b.ty, b.tz);
+        spawnLiquidSplash(pt.x, pt.y, b.color, 2);
+        spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
+      }
       bullets.splice(i, 1);
     }
   }
 
-  // 3D tumbling voxel debris physics
+  // 3D tumbling micro-cube debris physics (with crisp ground-floor bounce!)
   for (let i = debris3D.length - 1; i >= 0; i--) {
     const d = debris3D[i];
     d.life -= dt;
@@ -2277,7 +2511,11 @@ function step(dt) {
     d.x += d.vx * dt;
     d.y += d.vy * dt;
     d.z += d.vz * dt;
-    d.vy -= 26 * dt;
+    d.vy -= 46 * dt;
+    if (d.y < d.size * 0.5) {
+      d.y = d.size * 0.5;
+      d.vy = Math.abs(d.vy) * 0.42;
+    }
     d.rx += d.vrx * dt;
     d.ry += d.vry * dt;
     d.rz += d.vrz * dt;
@@ -2365,13 +2603,12 @@ function resize() {
 }
 
 function slotWorldPos(i) {
-  const xStart = -W * 0.48;
-  const xEnd   =  W * 0.34;
+  const { xStart, xEnd, zPos } = slotWorldSpan();
   const t = MAX_SLOTS > 1 ? i / (MAX_SLOTS - 1) : 0.5;
   return {
     x: xStart + (xEnd - xStart) * t,
     y: 0,
-    z: D * 0.5 + 5.2,
+    z: zPos,
   };
 }
 
@@ -2381,37 +2618,37 @@ function slotScreenCenter(i) {
 }
 
 function computeLayout() {
-  const padX = Math.max(8, Math.min(16, cw * 0.024));
-  const maxGridW = Math.min(cw - padX * 2, 460);
-  const gridMaxH = ch * 0.365;
+  const padX = Math.max(6, Math.min(14, cw * 0.018));
+  const maxGridW = Math.min(cw - padX * 2, 476);
+  const gridMaxH = ch * 0.372;
   const gap = 2; // razor-sharp dark ceramic grid lines like the original!
   const tileSize = Math.floor(Math.min(
     (maxGridW - (qCols - 1) * gap) / qCols,
     (gridMaxH - (qRows - 1) * gap) / qRows,
-    54
+    58
   ));
   const gridW = qCols * tileSize + (qCols - 1) * gap;
   const gridH = qRows * tileSize + (qRows - 1) * gap;
   const gridX = Math.round((cw - gridW) / 2);
-  const gridY = Math.round(ch - gridH - Math.max(12, ch * 0.018));
+  const gridY = Math.round(ch - gridH - Math.max(10, ch * 0.015));
 
   // Right-aligned 3 glossy booster cards tucked in the diagonal pocket!
   const boostSize = Math.round(Math.min(48, Math.max(38, tileSize * 0.94)));
   const boostGap = 8;
   const boostTotalW = boostSize * 3 + boostGap * 2;
   const boostX = Math.round(gridX + gridW - boostTotalW - 2);
-  const boostY = Math.round(gridY - boostSize - 10);
+  const boostY = Math.round(gridY - boostSize - 9);
 
-  // True 3D Perspective Camera with exact projected bounding-box solver!
+  // True 3D Perspective Camera with exact projected bounding-box solver (accounting for LARGE foreground machine guns!)
   const aspect = cw / Math.max(1, ch);
   const fovY = 30 * Math.PI / 180;
   const tanHalfY = Math.tan(fovY * 0.5);
   const tanHalfX = tanHalfY * aspect;
-  const proj = mat4Perspective(fovY, aspect, 1.0, 800.0);
+  const proj = mat4Perspective(fovY, aspect, 1.0, 1600.0);
 
-  // Elevated 3/4 camera matching Play Store Unity framing (yaw ~31°, pitch ~37° + peek drag)
-  const yaw = 0.54 + orbitYaw;
-  const pitch = 0.645;
+  // Elevated 3/4 camera framing panoramic front firing line & tall micro-voxel skyscraper
+  const yaw = 0.45 + orbitYaw;
+  const pitch = 0.625;
   const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   const dirX = -Math.sin(yaw) * cosP;
   const dirY = sinP;
@@ -2425,6 +2662,7 @@ function computeLayout() {
   };
 
   const hw = W * 0.5, hd = D * 0.5;
+  const cm = cannonMetrics();
   const measureBounds = (m) => {
     let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
     for (const sx of [-hw, hw]) {
@@ -2441,11 +2679,17 @@ function computeLayout() {
     let slMinX = Infinity, slMaxX = -Infinity, slMinY = Infinity, slMaxY = -Infinity;
     for (let i = 0; i < MAX_SLOTS; i++) {
       const wp = slotWorldPos(i);
-      const p = project3D(wp.x, wp.y, wp.z, m);
-      if (p.x < slMinX) slMinX = p.x;
-      if (p.x > slMaxX) slMaxX = p.x;
-      if (p.y < slMinY) slMinY = p.y;
-      if (p.y > slMaxY) slMaxY = p.y;
+      for (const ox of [-cm.padHW, cm.padHW]) {
+        for (const oz of [-cm.padHD, cm.padHD]) {
+          const p = project3D(wp.x + ox, 0, wp.z + oz, m);
+          if (p.x < slMinX) slMinX = p.x;
+          if (p.x > slMaxX) slMaxX = p.x;
+          if (p.y < slMinY) slMinY = p.y;
+          if (p.y > slMaxY) slMaxY = p.y;
+        }
+      }
+      const pTop = project3D(wp.x, cm.baseS * 2.15, wp.z, m);
+      if (pTop.y < slMinY) slMinY = pTop.y;
     }
     return {
       sMinX, sMaxX, sMinY, sMaxY,
@@ -2457,37 +2701,36 @@ function computeLayout() {
     };
   };
 
-  // Step 1: Probe at d0=140 to get exact projected size of the monument + 3D slots
-  let tx = 0, ty = H * 0.35, tz = 1.2;
-  const d0 = 140;
+  // Step 1: Scale-invariant probe at d0 = W * 6.0
+  let tx = 0, ty = H * 0.36, tz = W * 0.06;
+  const d0 = Math.max(180, W * 6.0);
   const probe = measureBounds(makeMvp(d0, tx, ty, tz).m);
   const probeW = Math.max(10, probe.allMaxX - probe.allMinX);
   const probeH = Math.max(10, probe.allMaxY - probe.allMinY);
 
-  // Monumental Play Store framing: huge close-up towering high near top edge on tall phones!
-  const topMargin = (aspect < 0.65 ? -8 : 10) + zoomLerp * 62;
-  const botLimit = gridY - 26;
+  const topMargin = (aspect < 0.65 ? -4 : 10) + zoomLerp * 58;
+  const botLimit = gridY - 14;
   const availH = Math.max(180, botLimit - topMargin);
-  const targetW = cw * ((aspect < 0.65 ? 1.16 : 0.94) - zoomLerp * 0.30);
+  const targetW = cw * ((aspect < 0.65 ? 0.98 : 0.92) - zoomLerp * 0.24);
   const targetH = availH * (0.98 - zoomLerp * 0.18);
 
   let dist = d0 * Math.max(probeW / targetW, probeH / targetH);
 
-  // Step 2: Anchor monument boldly high & keep all 7 3D floor slots strictly inside margins!
+  // Step 2: Fit skyscraper + full-width large 3D machine-gun pads cleanly inside screen & above boosters/grid
   let res = makeMvp(dist, tx, ty, tz);
-  for (let iter = 0; iter < 6; iter++) {
+  for (let iter = 0; iter < 7; iter++) {
     const b = measureBounds(res.m);
     const curMidX = (b.allMinX + b.allMaxX) * 0.5;
     const curMidY = (b.allMinY + b.allMaxY) * 0.5;
     const wantMidX = cw * 0.5;
-    const wantMidY = topMargin + availH * (0.47 + zoomLerp * 0.04);
+    const wantMidY = topMargin + availH * (0.51 + zoomLerp * 0.03);
 
     const worldPerPxX = (2 * dist * tanHalfX) / cw;
     const worldPerPxY = (2 * dist * tanHalfY) / ch;
 
     let errX = curMidX - wantMidX;
-    if (b.slMaxX > cw - 30) errX = (b.slMaxX - (cw - 30)) * 1.15;
-    else if (b.slMinX < 30) errX = -(30 - b.slMinX) * 1.15;
+    if (b.slMaxX > cw - 14) errX = (b.slMaxX - (cw - 14)) * 1.15;
+    else if (b.slMinX < 14) errX = -(14 - b.slMinX) * 1.15;
 
     tx += errX * worldPerPxX * Math.cos(yaw) * 0.85;
     tz += errX * worldPerPxX * Math.sin(yaw) * 0.85;
@@ -2495,35 +2738,36 @@ function computeLayout() {
     let worstOverY = 0;
     for (let i = 0; i < MAX_SLOTS; i++) {
       const wp = slotWorldPos(i);
-      const sp = project3D(wp.x, wp.y, wp.z, res.m);
-      const overBoost = sp.x + 22 > boostX && sp.x - 22 < boostX + boostTotalW;
-      const ceiling = overBoost ? (boostY - 26) : (gridY - 28);
+      const sp = project3D(wp.x, 0, wp.z + cm.padHD, res.m);
+      const spC = project3D(wp.x, 0, wp.z, res.m);
+      const overBoost = spC.x + 24 > boostX && spC.x - 24 < boostX + boostTotalW;
+      const ceiling = overBoost ? (boostY - 12) : (gridY - 15);
       if (sp.y > ceiling) worstOverY = Math.max(worstOverY, sp.y - ceiling);
     }
 
-    if (worstOverY > 2) {
+    if (worstOverY > 1.5) {
       ty -= worstOverY * worldPerPxY * 0.95;
-      if (b.sMinY < topMargin - 16) dist *= 1.04;
+      if (b.sMinY < topMargin - 16) dist *= 1.035;
     } else {
       const errY = curMidY - wantMidY;
       ty -= errY * worldPerPxY * 0.72;
     }
 
-    if (b.slMaxX - b.slMinX > cw - 52) dist *= 1.05;
+    if (b.slMaxX - b.slMinX > cw - 24) dist *= 1.04;
 
     res = makeMvp(dist, tx, ty, tz);
   }
 
   // Apply gentle camera shake on booster impact
   if (shakeTime > 0) {
-    const mag = shakeTime * 0.85;
+    const mag = shakeTime * (W * 0.035);
     res = makeMvp(dist, tx, ty + (Math.random() - 0.5) * mag, tz);
   }
 
   mvpMatrix = res.m;
   camEye = res.eye;
 
-  // Measure projected slot spacing for cannon sizing
+  // Measure projected slot spacing for enlarged cannon sizing
   const s0 = slotScreenCenter(0);
   const s1 = slotScreenCenter(1);
   const slotStepPx = Math.hypot(s1.x - s0.x, s1.y - s0.y);
@@ -2531,7 +2775,7 @@ function computeLayout() {
   layout = {
     gridX, gridY, gridW, gridH, tileSize, gap,
     boostX, boostY, boostSize, boostGap, boostTotalW,
-    slotUnit: Math.min(44, Math.max(22, slotStepPx * 0.86)),
+    slotUnit: Math.min(62, Math.max(30, slotStepPx * 1.04)),
     camDist: dist,
   };
 }
@@ -2709,60 +2953,66 @@ function drawCannonMascot(x, y, size, colorIdx, ammo, opts = {}) {
       drawOutlinedText(txt, 1, 8, fs, '#ffffff', '#22174a', 4.8);
     }
   } else {
-    // Crisp plump 3D cannon sitting cleanly inside pure white ceramic tile
-    ctx.fillStyle = 'rgba(30, 22, 74, 0.16)';
-    drawRoundedRect(-16, -8.5, 32, 26, 7.5);
+    // Larger, bolder 3D machine-gun character filling ~85% of the white ceramic tile!
+    ctx.fillStyle = 'rgba(30, 22, 74, 0.17)';
+    drawRoundedRect(-18.2, -9.5, 36.4, 28.5, 8.2);
     ctx.fill();
 
-    // Cute rounded barrel nub at top center
-    const sg = ctx.createLinearGradient(-6, -19, 6, -12);
+    // Beefy twin-ribbed machine-gun barrel assembly at top center
+    ctx.fillStyle = s.dark;
+    drawRoundedRect(-9.2, -19.2, 3.2, 7.5, 1.5);
+    ctx.fill();
+    drawRoundedRect(6.0, -19.2, 3.2, 7.5, 1.5);
+    ctx.fill();
+
+    const sg = ctx.createLinearGradient(-7.5, -20.5, 7.5, -12);
     sg.addColorStop(0, s.hi);
-    sg.addColorStop(0.6, s.base);
+    sg.addColorStop(0.58, s.base);
     sg.addColorStop(1, s.left);
     ctx.fillStyle = sg;
-    drawRoundedRect(-6.5, -18.5, 13, 8.5, 4);
+    drawRoundedRect(-7.6, -20.4, 15.2, 10.0, 4.4);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    drawRoundedRect(-4, -17.3, 8, 2.4, 1.2);
+    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    drawRoundedRect(-4.8, -19.1, 9.6, 2.6, 1.3);
     ctx.fill();
 
-    // Cute rounded ear bumps
+    // Chunky rounded ear crests
     ctx.fillStyle = s.top;
     ctx.beginPath();
-    ctx.ellipse(-10.5, -14, 3.1, 4.0, -0.22, 0, Math.PI * 2);
-    ctx.ellipse(10.5, -14, 3.1, 4.0, 0.22, 0, Math.PI * 2);
+    ctx.ellipse(-12.4, -14.8, 3.5, 4.4, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(12.4, -14.8, 3.5, 4.4, 0.22, 0, Math.PI * 2);
     ctx.fill();
 
     // Thick 3D front vertical bevel skirt
-    const skirtG = ctx.createLinearGradient(0, 4, 0, 17);
+    const skirtG = ctx.createLinearGradient(0, 4, 0, 18.5);
     skirtG.addColorStop(0, s.right);
     skirtG.addColorStop(1, s.leftBot);
     ctx.fillStyle = skirtG;
-    drawRoundedRect(-16, -6.5, 32, 23, 7.5);
+    drawRoundedRect(-18.2, -7.2, 36.4, 25.4, 8.2);
     ctx.fill();
 
     // Glossy domed top face
-    const faceG = ctx.createLinearGradient(0, -14, 0, 11);
+    const faceG = ctx.createLinearGradient(0, -15, 0, 12);
     faceG.addColorStop(0, s.topHi);
     faceG.addColorStop(0.45, s.base);
     faceG.addColorStop(1, s.right);
     ctx.fillStyle = faceG;
-    drawRoundedRect(-16, -14, 32, 25, 7.5);
+    drawRoundedRect(-18.2, -15.0, 36.4, 27.2, 8.2);
     ctx.fill();
 
     // Top glossy cushion highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-    drawRoundedRect(-12.5, -11.5, 25, 7, 3.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+    drawRoundedRect(-14.2, -12.4, 28.4, 7.6, 3.8);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(28, 20, 68, 0.18)';
-    ctx.lineWidth = 1.2;
-    drawRoundedRect(-16, -14, 32, 30.5, 7.5);
+    ctx.strokeStyle = 'rgba(28, 20, 68, 0.20)';
+    ctx.lineWidth = 1.25;
+    drawRoundedRect(-18.2, -15.0, 36.4, 33.2, 8.2);
     ctx.stroke();
 
     if (opts.readyGlow) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${(opts.readyGlow * 0.20).toFixed(2)})`;
-      drawRoundedRect(-14.5, -12.5, 29, 10, 4.5);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(opts.readyGlow * 0.22).toFixed(2)})`;
+      drawRoundedRect(-16.2, -13.5, 32.4, 11, 5);
       ctx.fill();
     }
   }
@@ -2770,12 +3020,12 @@ function drawCannonMascot(x, y, size, colorIdx, ammo, opts = {}) {
 }
 
 // ============================================================
-// 3D PERSPECTIVE FLOOR SLOTS & ACTIVE CANNONS
+// 3D PERSPECTIVE FLOOR SLOTS & LARGE ACTIVE MACHINE GUNS
 // ============================================================
 function drawFiringSlots() {
-  const stepW = (W * 0.82) / (MAX_SLOTS - 1);
-  const hw = stepW * 0.41;
-  const hd = stepW * 0.45;
+  const cm = cannonMetrics();
+  const hw = cm.padHW;
+  const hd = cm.padHD;
 
   // 1. Perspective-projected 3D glass floor pads
   for (let i = 0; i < MAX_SLOTS; i++) {
@@ -2872,36 +3122,41 @@ function drawFiringSlots() {
         landBounce: s.landBounce,
       });
     } else {
-      // Crisp muzzle flash + razor-sharp Play Store ammo number directly over the real 3D WebGL cannon!
+      // Crisp horizontal-plane muzzle flash + bold high-capacity ammo counter over the large 3D WebGL machine gun!
       if (s.muzzleFlash > 0.1) {
         const yaw = s.aimYaw || 0;
-        const mf = project3D(wp.x - Math.sin(yaw) * 1.45, 1.45, wp.z - Math.cos(yaw) * 1.45);
+        const mf = project3D(wp.x - Math.sin(yaw) * cm.muzzleDist, cm.muzzleY, wp.z - Math.cos(yaw) * cm.muzzleDist);
         ctx.save();
-        ctx.globalAlpha = s.muzzleFlash * 0.85;
+        ctx.globalAlpha = s.muzzleFlash * 0.9;
+        ctx.fillStyle = '#fff9d6';
+        ctx.beginPath();
+        ctx.arc(mf.x, mf.y, 7.2 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(mf.x, mf.y, 4.8 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.arc(mf.x, mf.y, 4.2 * s.muzzleFlash, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
       if (s.cannon.ammo > 0) {
-        const numPt = project3D(wp.x, 0.55, wp.z + 1.15);
+        const numPt = project3D(wp.x, cm.badgeY, wp.z + cm.badgeZ);
         const txt = String(s.cannon.ammo);
-        const fs = Math.round(Math.max(11, Math.min(16, layout.slotUnit * (txt.length >= 3 ? 0.36 : 0.40))));
-        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#22174a', 4.6);
+        const ratio = txt.length >= 4 ? 0.285 : txt.length === 3 ? 0.325 : 0.36;
+        const fs = Math.round(Math.max(11.5, Math.min(17.5, layout.slotUnit * ratio)));
+        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#1e1345', 4.8);
       }
 
       if (s.stuck) {
-        const topPt = project3D(wp.x + 0.9, 2.2, wp.z);
+        const topPt = project3D(wp.x + cm.baseS * 0.65, cm.baseS * 2.15, wp.z);
         const pulse = 0.72 + Math.sin(timeSec * 6 + i) * 0.28;
         ctx.save();
         ctx.globalAlpha = pulse;
         ctx.fillStyle = '#ffd93b';
         ctx.strokeStyle = '#291e5e';
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.9;
         ctx.beginPath();
-        ctx.arc(topPt.x, topPt.y, 4.0, 0, Math.PI * 2);
+        ctx.arc(topPt.x, topPt.y, 4.6, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
         ctx.restore();
       }
@@ -3095,17 +3350,17 @@ function drawQueueGrid() {
       const wiggleX = cn.shake > 0 ? Math.sin(cn.shake * 55) * 4.5 : 0;
 
       if (cn.mystery) {
-        // Cute pale-ivory 3D cannon silhouette + bold Play Store '?' (1:1 original!)
-        drawCannonMascot(p.x + wiggleX, p.y + 1.8, tileSize * 0.92, IDX.W, null, { facingSlab: false });
+        // Cute pale-ivory 3D machine-gun silhouette + bold Play Store '?' (1:1 original!)
+        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.98, IDX.W, null, { facingSlab: false });
         drawOutlinedText('?', p.x + wiggleX, p.y + 1.5, Math.round(tileSize * 0.54), '#ffffff', '#2c2452', 4.4);
       } else {
         const isReady = unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
         const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c + r)) : 0;
         const bobY = isReady ? -Math.sin(timeSec * 4.6 + c + r) * 1.1 : 0;
-        const yOff = (unlocked ? 1.2 : 2.2) + bobY;
+        const yOff = (unlocked ? 1.6 : 2.4) + bobY;
 
-        // Keep ALL cannons 100% rich & vivid like the Play Store jewel-box grid!
-        drawCannonMascot(p.x + wiggleX, p.y + yOff, tileSize * 0.92, cn.color, cn.ammo, {
+        // Keep ALL machine guns 100% rich, larger & vivid inside the Play Store jewel-box grid!
+        drawCannonMascot(p.x + wiggleX, p.y + yOff, tileSize * 0.98, cn.color, cn.ammo, {
           facingSlab: false,
           readyGlow,
         });
@@ -3180,42 +3435,45 @@ function drawQueueGrid() {
 // 3D-PROJECTED ORB STREAMS, LIQUID SPLASHES & CONFETTI
 // ============================================================
 function drawBulletsAndParticles() {
-  // 1. Dotted luminous trail beads + soft halos around the real 3D WebGL sphere orbs!
+  // 1. Flat horizontal-plane tracer streaks & soft luminous halos around the 3D WebGL machine-gun bullets!
   for (const b of bullets) {
     const t = Math.min(1, b.t);
     const wx = b.fx + (b.tx - b.fx) * t;
-    const wy = b.fy + (b.ty - b.fy) * t + Math.sin(t * Math.PI) * 1.45;
+    const wy = b.fy + (b.ty - b.fy) * t;
     const wz = b.fz + (b.tz - b.fz) * t;
     const pt = project3D(wx, wy, wz);
-    const t0 = Math.max(0, t - 0.10);
+    const t0 = Math.max(0, t - 0.14);
     const pt0 = project3D(
       b.fx + (b.tx - b.fx) * t0,
-      b.fy + (b.ty - b.fy) * t0 + Math.sin(t0 * Math.PI) * 1.45,
+      b.fy + (b.ty - b.fy) * t0,
       b.fz + (b.tz - b.fz) * t0
     );
     const sh = getShades(b.color);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.46)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(pt0.x, pt0.y, 2.0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(pt0.x, pt0.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
 
     ctx.fillStyle = sh.base;
-    ctx.globalAlpha = 0.24;
+    ctx.globalAlpha = 0.22;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, 6.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
     if (!gl) {
-      const og = ctx.createRadialGradient(pt.x - 1.6, pt.y - 1.6, 0.5, pt.x, pt.y, 4.8);
+      const og = ctx.createRadialGradient(pt.x - 1.4, pt.y - 1.4, 0.5, pt.x, pt.y, 4.2);
       og.addColorStop(0, '#ffffff');
       og.addColorStop(0.35, sh.hi);
       og.addColorStop(0.82, sh.base);
       og.addColorStop(1, sh.left);
       ctx.fillStyle = og;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 4.6, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 4.0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -3462,5 +3720,24 @@ initGL();
 resize();
 buildLevel(level);
 requestAnimationFrame(loop);
+
+// Expose headless test hook for tools/sim.js verification
+if (typeof window !== 'undefined') {
+  window.__cb = {
+    buildLevel,
+    step,
+    tryLaunchFromQueue,
+    useExtraSlot,
+    useSmashBooster,
+    useFanBooster,
+    getExposedMap,
+    computeAccessible,
+    getState: () => ({
+      level, W, D, H, totalVoxels, remainingVoxels,
+      qCols, qRows, queue, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
+      columns,
+    }),
+  };
+}
 
 })();

@@ -1,70 +1,147 @@
-// Безголовый прогон логики: заглушки DOM + простой бот
+// Безголовый прогон 3D микро-воксельной логики: проверка баланса пуль, кубов и горизонтального расстрела
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
-const ctxStub = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => (t[k] = v, true) });
-const el = () => ({ textContent: '', style: {}, classList: { add() {}, remove() {} }, addEventListener() {}, appendChild() {}, set innerHTML(v) {}, getContext: () => ctxStub, width: 0, height: 0 });
+
+const ctxStub = new Proxy({}, {
+  get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {} })),
+  set: (t, k, v) => (t[k] = v, true),
+});
+const el = () => ({
+  textContent: '',
+  style: {},
+  classList: { add() {}, remove() {}, toggle() {} },
+  addEventListener() {},
+  appendChild() {},
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
+  set innerHTML(v) {},
+  getContext: (kind) => kind === 'webgl' ? null : ctxStub,
+  width: 390,
+  height: 844,
+});
 const els = {};
 const store = {};
 const sandbox = {
   document: { getElementById: id => els[id] || (els[id] = el()), createElement: el },
-  window: { innerWidth: 400, innerHeight: 800, devicePixelRatio: 1, addEventListener() {} },
-  localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v },
-  navigator: {}, performance: { now: () => 0 }, requestAnimationFrame() {}, setTimeout: (f) => 0, Math, console,
+  window: { innerWidth: 390, innerHeight: 844, devicePixelRatio: 2, addEventListener() {} },
+  localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = v) },
+  navigator: {},
+  performance: { now: () => 0 },
+  requestAnimationFrame() {},
+  setTimeout: () => 0,
+  clearTimeout() {},
+  Float32Array,
+  Math,
+  console,
 };
 sandbox.window.__proto__ = sandbox;
 vm.createContext(sandbox);
-vm.runInContext(src.replace('window.__cb', 'globalThis.__cb'), sandbox);
+vm.runInContext(src.replace('window.__cb =', 'globalThis.__cb ='), sandbox);
 const cb = sandbox.__cb;
 
-// бот, имитирующий клики: функции из замыкания недоступны, поэтому повторяем логику запуска
-function visibleColors(S) {
-  const set = new Set();
-  for (const side of ['B', 'T']) for (let k = 0; k < S.W; k++) hit(S, side, k, set);
-  for (const side of ['L', 'R']) for (let k = 0; k < S.H; k++) hit(S, side, k, set);
-  return set;
-}
-function hit(S, side, k, set) {
-  const g = S.grid;
-  if (side === 'B') { for (let y = S.H - 1; y >= 0; y--) if (g[y][k] > 0) return set.add(g[y][k]); }
-  else if (side === 'T') { for (let y = 0; y < S.H; y++) if (g[y][k] > 0) return set.add(g[y][k]); }
-  else if (side === 'R') { for (let x = S.W - 1; x >= 0; x--) if (g[k][x] > 0) return set.add(g[k][x]); }
-  else { for (let x = 0; x < S.W; x++) if (g[k][x] > 0) return set.add(g[k][x]); }
-}
+const N = +process.argv[2] || 15;
+let wins = 0, loses = 0;
 
-let results = { win: 0, lose: 0, stuck: 0 };
-const N = +process.argv[2] || 40;
-for (let lv = 0; lv < N; lv++) {
-  cb.loadLevel(lv);
-  const S = cb.S;
-  // проверка баланса зарядов
-  const cnt = {}, ammo = {};
-  S.grid.forEach(r => r.forEach(v => v && (cnt[v] = (cnt[v] || 0) + 1)));
-  S.lanes.flat().forEach(c => ammo[c.color] = (ammo[c.color] || 0) + c.ammo);
-  for (const k in cnt) if (cnt[k] !== ammo[k]) throw new Error(`lv${lv} ammo mismatch color ${k}`);
-  // симулируем через события: подменяем вызов pointerdown нельзя — используем внутренний update через кадры
-  let steps = 0; const ncan = S.lanes.flat().length;
-  while (S.status === 'play' && steps < 20000) {
-    steps++;
-    // бот: каждые 0.2с пытается запустить подходящую пушку
-    if (steps % 4 === 0 && S.belt.length < 5 && !S.belt.some(b => b.s < 1.3)) {
-      const vis = visibleColors(S);
-      let pick = null;
-      S.slots.forEach((c, i) => { if (!pick && c && vis.has(c.color)) pick = { kind: 'slot', i }; });
-      S.lanes.forEach((l, i) => { if (!pick && l[0] && vis.has(l[0].color)) pick = { kind: 'lane', i }; });
-      if (!pick && S.belt.length === 0) {
-        const i = S.lanes.findIndex(l => l.length);
-        if (i >= 0 && S.slots.includes(null)) pick = { kind: 'lane', i };
-        else { const j = S.slots.findIndex(c => c); if (j >= 0) pick = { kind: 'slot', i: j }; }
-      }
-      if (pick) {
-        let c;
-        if (pick.kind === 'lane') c = S.lanes[pick.i].shift(); else { c = S.slots[pick.i]; S.slots[pick.i] = null; }
-        S.belt.push({ c, s: 0, last: 0, fx: 0, fy: 0, age: 0, recoil: 0 });
+for (let lv = 1; lv <= N; lv++) {
+  cb.buildLevel(lv);
+  let S = cb.getState();
+
+  // 1. Verify exact cube-to-bullet parity across the entire skyscraper
+  const voxByColor = {}, ammoByColor = {};
+  let minAmmo = Infinity, maxAmmo = 0;
+  for (let c = 0; c < S.W; c++) {
+    for (const p of S.columns[c]) {
+      voxByColor[p.color] = (voxByColor[p.color] || 0) + p.h;
+    }
+  }
+  for (let c = 0; c < S.qCols; c++) {
+    for (let r = 0; r < S.qRows; r++) {
+      const cn = S.queue[c][r];
+      if (cn) {
+        ammoByColor[cn.color] = (ammoByColor[cn.color] || 0) + cn.ammo;
+        if (cn.ammo < minAmmo) minAmmo = cn.ammo;
+        if (cn.ammo > maxAmmo) maxAmmo = cn.ammo;
       }
     }
-    cb.tick(0.05);
   }
-  if (S.status === 'win') results.win++; else if (S.status === 'lose') results.lose++; else results.stuck++;
-  console.log(`lv${lv + 1} ${S.W}x${S.H} cells=${S.total} cannons=${ncan} lanes=${S.lanes.length} -> ${S.status} (${(steps * 0.05).toFixed(0)}s)`);
+  for (const k of Object.keys(voxByColor)) {
+    if (voxByColor[k] !== ammoByColor[k]) {
+      throw new Error(`Level ${lv}: parity mismatch for color ${k}: voxels=${voxByColor[k]} vs ammo=${ammoByColor[k]}`);
+    }
+  }
+
+  // 2. Verify horizontal bullet plane (fy === ty) and play level with smart bot
+  let ticks = 0;
+  let maxBulletsInAir = 0;
+  while (S.status === 'play' && ticks < 6000) {
+    ticks++;
+    if (ticks % 4 === 0) {
+      const acc = cb.computeAccessible();
+      const exp = cb.getExposedMap().byColor;
+      let launched = false;
+      // 1st priority: launch an accessible cannon whose color is currently exposed on the front wall
+      for (let r = 0; r < S.qRows && !launched; r++) {
+        for (let c = 0; c < S.qCols && !launched; c++) {
+          const cn = S.queue[c][r];
+          if (cn && acc[c][r] && cn.ice === 0 && exp[cn.color] && exp[cn.color].length > 0) {
+            const visibleSupply = exp[cn.color].reduce((sum, x) => sum + x.h, 0);
+            const alreadyAssigned = S.slots.reduce((sum, s) => sum + (s && s.cannon.color === cn.color ? s.cannon.ammo : 0), 0);
+            if (alreadyAssigned < visibleSupply) {
+              launched = cb.tryLaunchFromQueue(c, r);
+            }
+          }
+        }
+      }
+      S = cb.getState();
+      const activeCount = S.slots.filter(Boolean).length;
+      const anyFiring = S.slots.some(s => s && !s.stuck);
+      // 2nd priority: if nothing is currently firing and we have spare slots, open a corridor above an exposed color!
+      if (!launched && !anyFiring && activeCount < S.maxSlots) {
+        let bestCell = null, bestRow = 99;
+        for (let c = 0; c < S.qCols; c++) {
+          for (let r = 0; r < S.qRows; r++) {
+            const cn = S.queue[c][r];
+            if (cn && cn.ice === 0) {
+              // Check if launching (c, r) unblocks a deeper exposed color in same column
+              let hasDeepMatch = false;
+              for (let rr = r + 1; rr < S.qRows; rr++) {
+                if (S.queue[c][rr] && exp[S.queue[c][rr].color]) { hasDeepMatch = true; break; }
+              }
+              const score = (hasDeepMatch ? 0 : 10) + r;
+              if (acc[c][r] && score < bestRow) { bestRow = score; bestCell = [c, r]; }
+            }
+          }
+        }
+        if (bestCell) launched = cb.tryLaunchFromQueue(bestCell[0], bestCell[1]);
+        if (!launched) {
+          for (let r = 0; r < S.qRows && !launched; r++) {
+            for (let c = 0; c < S.qCols && !launched; c++) {
+              if (S.queue[c][r]) launched = cb.tryLaunchFromQueue(c, r);
+            }
+          }
+        }
+      }
+      S = cb.getState();
+      if (!launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
+        if (S.maxSlots < 7) cb.useExtraSlot();
+        else {
+          const before = S.remainingVoxels;
+          cb.useSmashBooster();
+          if (cb.getState().remainingVoxels === before) cb.useFanBooster();
+        }
+      }
+    }
+    cb.step(0.033);
+    S = cb.getState();
+    if (S.bullets.length > maxBulletsInAir) maxBulletsInAir = S.bullets.length;
+    for (const b of S.bullets) {
+      if (Math.abs(b.fy - b.ty) > 1e-6) {
+        throw new Error(`Level ${lv}: non-horizontal bullet detected! fy=${b.fy}, ty=${b.ty}`);
+      }
+    }
+  }
+  if (S.status === 'win') wins++; else loses++;
+  const avgAmmo = Math.round(S.totalVoxels / S.totalCannons);
+  console.log(`Lv${String(lv).padStart(2, ' ')}: ${S.W}x${S.D}x${S.H} = ${S.totalVoxels} cubes | guns=${S.totalCannons} | ammo=${minAmmo}..${maxAmmo} (avg ${avgAmmo}) | peakBullets=${maxBulletsInAir} -> ${S.status} (${(ticks * 0.033).toFixed(1)}s)`);
 }
-console.log(results);
+console.log({ wins, loses });
+if (loses > 0) process.exitCode = 1;
