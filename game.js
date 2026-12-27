@@ -443,34 +443,104 @@ function upscaleGrid2x(grid) {
   return out;
 }
 
+// Build a rich W x D pixel-art canvas (default 32x52) with crisp EPX edges and vibrant multi-stripe front rows!
+function buildSkyscraperGrid(rawGrid, targetW = 32, targetD = 52, seed = 1) {
+  let g = rawGrid.length <= 26 ? upscaleGrid2x(rawGrid) : rawGrid;
+  const srcD = g.length;
+  const srcW = g[0].length;
+
+  // Resample width to targetW without cropping the subject
+  const scaledW = [];
+  for (let r = 0; r < srcD; r++) {
+    let row = '';
+    for (let c = 0; c < targetW; c++) {
+      const sc = Math.min(srcW - 1, Math.floor((c + 0.5) * srcW / targetW));
+      row += g[r][sc];
+    }
+    scaledW.push(row);
+  }
+
+  // Keep 1:1 square proportions for the main illustration in the front rows,
+  // and extend scenic mosaic bands in the back rows so a deep 52-row skyscraper slides into view!
+  const mainRows = Math.min(targetD, Math.round(targetW * (srcD / srcW)));
+  const extraRows = Math.max(0, targetD - mainRows);
+  const out = [];
+
+  // Back scenic header tapestry (slides down-right into view mid-level!)
+  const paletteUsed = Array.from(new Set(scaledW.join('').split('')));
+  for (let r = 0; r < extraRows; r++) {
+    let row = '';
+    const band = Math.floor(r / 4);
+    for (let c = 0; c < targetW; c++) {
+      if (r >= extraRows - 4) {
+        // Smooth transition into top of artwork
+        row += scaledW[0][c];
+      } else {
+        const tile = Math.floor((c + (band % 2) * 3) / 3);
+        const idx = (tile * 3 + band * 5 + seed) % paletteUsed.length;
+        row += paletteUsed[idx];
+      }
+    }
+    out.push(row);
+  }
+
+  // Main pixel-art illustration
+  for (let r = 0; r < mainRows; r++) {
+    const sr = Math.min(srcD - 1, Math.floor((r + 0.5) * srcD / mainRows));
+    out.push(scaledW[sr]);
+  }
+
+  // Break up any overly wide (>5 cols) monochrome ground bars in the front 8 rows with decorative mosaic accents
+  // so every level starts with colorful vertical stripes across the firing wall like the original!
+  if (paletteUsed.length >= 3) {
+    for (let r = Math.max(0, out.length - 8); r < out.length; r++) {
+      const chars = out[r].split('');
+      let run = 1;
+      for (let c = 1; c < targetW; c++) {
+        if (chars[c] === chars[c - 1]) {
+          run++;
+          if (run >= 4 && ((c + Math.floor(r / 2)) % 3 === 0)) {
+            const accent = paletteUsed[(c * 7 + Math.floor(r / 2) * 3 + seed) % paletteUsed.length];
+            chars[c] = accent;
+            run = 1;
+          }
+        } else {
+          run = 1;
+        }
+      }
+      out[r] = chars.join('');
+    }
+  }
+  return out;
+}
+
 function generateProcArt(lvl) {
   let s = (lvl * 7919 + 1337) >>> 0;
   const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  const pool = ['K', 'R', 'O', 'Y', 'G', 'T', 'b', 'B', 'P', 'C', 'W', 'A'];
+  const pool = ['K', 'R', 'O', 'Y', 'G', 'g', 'T', 'b', 'B', 'P', 'C', 'W', 'N', 'D'];
   const picked = [];
-  while (picked.length < 5 + (lvl % 3)) {
+  while (picked.length < 7 + (lvl % 3)) {
     const k = pool[(rand() * pool.length) | 0];
     if (!picked.includes(k)) picked.push(k);
   }
-  const N = 48;
+  const cols = 32, rows = 52;
   const grid = [];
   const mode = lvl % 4;
-  for (let r = 0; r < N; r++) {
+  for (let r = 0; r < rows; r++) {
     let row = '';
-    for (let c = 0; c < N; c++) {
-      const mr = Math.min(r, N - 1 - r);
-      const mc = Math.min(c, N - 1 - c);
-      const d = Math.hypot(r - (N - 1) / 2, c - (N - 1) / 2);
+    for (let c = 0; c < cols; c++) {
+      const bx = Math.floor(c / 2), by = Math.floor(r / 2);
+      const d = Math.hypot(bx - 7.5, (by % 16) - 7.5);
       let idx = 0;
-      if (mode === 0) idx = Math.floor(d * 0.34) % picked.length;
-      else if (mode === 1) idx = (Math.floor(mr / 4) + Math.floor(mc / 4)) % picked.length;
-      else if (mode === 2) idx = (Math.floor(Math.min(mr, mc) / 4) + (Math.floor((r + c) / 6) % 2)) % picked.length;
-      else idx = Math.floor(Math.abs(r - c) * 0.25 + Math.floor(d * 0.16)) % picked.length;
+      if (mode === 0) idx = (Math.floor(d * 0.9) + Math.floor(by / 8)) % picked.length;
+      else if (mode === 1) idx = (Math.floor(bx / 2) * 3 + Math.floor(by / 3) * 2) % picked.length;
+      else if (mode === 2) idx = (Math.abs((bx % 8) - 4) + Math.floor(by / 2)) % picked.length;
+      else idx = (Math.floor(Math.abs(bx - (by % 16)) * 0.6) + Math.floor(d * 0.5)) % picked.length;
       row += picked[idx];
     }
     grid.push(row);
   }
-  return { name: `Узор #${lvl}`, h: 32, grid };
+  return { name: `Узор #${lvl}`, h: 10, grid };
 }
 
 // ============================================================
@@ -563,7 +633,7 @@ try {
   maxUnlocked = Math.max(level, parseInt(localStorage.getItem('cbv_max_level') || String(level), 10));
 } catch (e) {}
 
-let W = 44, D = 44, H = 30;
+let W = 32, D = 52, H = 10;
 // columns[c] = array of { color, h } from back (0) to front (len - 1), ALWAYS flushed to r = D - 1!
 let columns = [];
 let colSlide = []; // smooth 3D slide offset (-1..0) along Z when front pillar finishes!
@@ -575,9 +645,10 @@ let stars = 0;
 let slots = [];
 let maxSlots = BASE_SLOTS;
 
-let qCols = 7, qRows = 4;
+let qCols = 8, qRows = 7;
 let queue = [];
-let buried = []; // ordered reserve cannons beneath directional hatches
+let buried = [];  // legacy compatibility mirror of tunnel stacks
+let tunnels = []; // tunnels[c][r] = { c, r, dx, dy, dirIdx, stack: [cannon, ...] } | null
 let totalCannons = 0;
 let clearedCannons = 0;
 
@@ -1202,27 +1273,27 @@ function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
-// Shared 3D geometry metrics for enlarged foreground machine guns & firing pads
+// Shared 3D geometry metrics matching original video scale (32-col front wall + 8 plump cat-eared blasters!)
 function slotWorldSpan() {
-  const xStart = -W * 0.49;
-  const xEnd   =  W * 0.23;
-  const zPos   =  D * 0.5 + W * 0.213;
+  const xStart = -W * 0.53;
+  const xEnd   =  W * 0.25;
+  const zPos   =  D * 0.5 + W * 0.175;
   const stepW  = (xEnd - xStart) / Math.max(1, MAX_SLOTS - 1);
   return { xStart, xEnd, zPos, stepW };
 }
 
 function cannonMetrics() {
   const { stepW } = slotWorldSpan();
-  const baseS = stepW * 0.255;
+  const baseS = stepW * 0.35;
   return {
     stepW,
     baseS,
-    padHW: stepW * 0.46,
-    padHD: stepW * 0.50,
+    padHW: stepW * 0.44,
+    padHD: stepW * 0.48,
     muzzleY: 0.05 + baseS * 0.96,
-    muzzleDist: baseS * 2.15,
-    badgeY: 0.05 + baseS * 0.88,
-    badgeZ: baseS * 0.45,
+    muzzleDist: baseS * 2.05,
+    badgeY: 0.05 + baseS * 0.42,
+    badgeZ: baseS * 1.05,
   };
 }
 
@@ -1347,15 +1418,15 @@ function renderGL() {
       draw3DCannon(wp.x, 0.05, wp.z, s.aimYaw || 0, s.cannon.color, s.recoil, s.landBounce, s.bob, 1.0);
     }
 
-    // 3b. Dense horizontal-plane stream of 3D glossy machine-gun rounds (zero vertical parabola!)
-    const bulletR = W * 0.0059;
+    // 3b. Crisp glowing 3D bullet orbs streaming horizontally into the skyscraper base!
+    const bulletR = Math.max(0.28, W * 0.0105);
     for (const b of bullets) {
       const t = Math.min(1, b.t);
       const wx = b.fx + (b.tx - b.fx) * t;
       const wy = b.fy + (b.ty - b.fy) * t;
       const wz = b.fz + (b.tz - b.fz) * t;
       const rgb = COL_RGB01[b.color];
-      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, b.yaw || 0, bulletR, bulletR, bulletR), rgb, 1.12);
+      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, b.yaw || 0, bulletR, bulletR, bulletR), rgb, 1.25);
     }
 
     // 3c. True 3D tumbling voxel debris cubes bursting off the wall!
@@ -1387,28 +1458,72 @@ function getExposedMap() {
   return { byColor, list };
 }
 
-// Scan the whole exposed wall in a continuous left/right sweep. Reserve a spot
-// for each travelling shot so two guns never spend ammo on the same final cube.
+// Edge-to-edge horizontal sweep (exact video mechanic from 15:56..16:32!):
+// Each blaster marches across the entire skyscraper from edge to edge (0 -> W-1 -> 0).
+// When it finds a matching front pillar at column c, it locks onto THAT 10-cube pillar until all 10 shots
+// for that pillar are dispatched, then IMMEDIATELY steps to c + dir (even if another pillar of the same color
+// slides forward behind c!), creating a crystal-clear horizontal demolition wave from edge to edge!
 function findHorizontalTarget(slotObj, slotIdx, advanceSweep = false) {
   const color = slotObj.cannon.color;
-  const start = Math.max(0, Math.min(W - 1, Math.round(slotObj.sweepC ?? (slotIdx / Math.max(1, maxSlots - 1)) * (W - 1))));
-  let dir = slotObj.sweepDir || (slotIdx % 2 === 0 ? 1 : -1);
-  const matches = c => {
+  const matches = (c) => {
+    if (c < 0 || c >= W) return false;
     const f = columns[c]?.at(-1);
-    return f && f.color === color && f.h > (f.reserved || 0);
+    return !!(f && f.color === color && f.h > (f.reserved || 0));
   };
+
+  // Continue finishing the currently locked 10-cube front pillar (~0.55s) before stepping horizontally!
+  if (slotObj.lockedPillar && slotObj.lockedCol !== undefined) {
+    const lc = slotObj.lockedCol;
+    const curFront = columns[lc]?.at(-1);
+    if (curFront === slotObj.lockedPillar && curFront.color === color && curFront.h > (curFront.reserved || 0)) {
+      if (advanceSweep && curFront.h - (curFront.reserved || 0) <= 1) {
+        // The shot about to fire finishes this 10-cube pillar -> advance cursor horizontally to next column!
+        slotObj.lockedPillar = null;
+        let dir = slotObj.sweepDir || 1;
+        let next = lc + dir;
+        if (next < 0 || next >= W) {
+          dir = -dir;
+          next = Math.max(0, Math.min(W - 1, lc + dir));
+        }
+        slotObj.sweepDir = dir;
+        slotObj.sweepC = next;
+      }
+      return lc;
+    }
+    slotObj.lockedPillar = null;
+  }
+
+  let dir = slotObj.sweepDir || 1;
+  const start = Math.max(0, Math.min(W - 1, Math.round(slotObj.sweepC ?? 0)));
   const scan = (from, d) => {
     for (let c = from; c >= 0 && c < W; c += d) if (matches(c)) return c;
     return -1;
   };
+
   let chosen = scan(start, dir);
-  if (chosen < 0) { dir = -dir; chosen = scan(start, dir); }
+  if (chosen < 0) {
+    dir = -dir;
+    chosen = scan(dir > 0 ? 0 : W - 1, dir);
+  }
   if (chosen < 0) return -1;
+
+  slotObj.sweepDir = dir;
   if (advanceSweep) {
-    const next = chosen + dir;
-    if (next < 0 || next >= W) dir = -dir;
-    slotObj.sweepDir = dir;
-    slotObj.sweepC = Math.max(0, Math.min(W - 1, chosen + dir));
+    const f = columns[chosen].at(-1);
+    if (f.h - (f.reserved || 0) > 1) {
+      slotObj.lockedPillar = f;
+      slotObj.lockedCol = chosen;
+      slotObj.sweepC = chosen;
+    } else {
+      slotObj.lockedPillar = null;
+      let next = chosen + dir;
+      if (next < 0 || next >= W) {
+        dir = -dir;
+        next = Math.max(0, Math.min(W - 1, chosen + dir));
+      }
+      slotObj.sweepDir = dir;
+      slotObj.sweepC = next;
+    }
   }
   return chosen;
 }
@@ -1452,22 +1567,30 @@ function chipColumn(c, spawnFx = true) {
 }
 
 // ============================================================
-// LEVEL BUILDER (High-density ~58k-74k micro-cube skyscraper + massive bullet magazines!)
+// LEVEL BUILDER (Exact 1:1 Video Proportions: 32x52x10, multiples-of-10 ammo, 8x7 grid + directional underground bunkers!)
 // ============================================================
 function buildLevel(lvl) {
   level = lvl;
   const art = lvl <= ARTS.length ? ARTS[lvl - 1] : generateProcArt(lvl);
   currentArtName = art.name;
-  const grid = art.grid.length <= 26 ? upscaleGrid2x(art.grid) : art.grid;
+
+  // Match progressive scale from videos: Lv1 compact -> Lv2 50 guns -> Lv3 60 guns -> Lv4+ 64 guns (32x52x10)!
+  const targetW = lvl === 1 ? 26 : lvl === 2 ? 30 : 32;
+  const targetD = lvl === 1 ? 34 : lvl === 2 ? 44 : 52;
+  const grid = (art.grid[0].length === targetW && art.grid.length === targetD)
+    ? art.grid
+    : buildSkyscraperGrid(art.grid, targetW, targetD, lvl);
+
   D = grid.length;
   W = grid[0].length;
-  H = Math.max(14, Math.min(18, (art.h || 14) + 1));
+  H = 10; // Exact 10-cube vertical skyscraper height from reference footage!
 
   columns = Array.from({ length: W }, () => []);
   colSlide = new Float32Array(W);
   colDrop = new Float32Array(W);
   totalVoxels = 0;
   const colorTotals = {};
+  const colorPillars = {};
   const colorDepthSum = {};
   const colorMaxRow = {};
 
@@ -1478,16 +1601,27 @@ function buildLevel(lvl) {
       columns[c].push({ color: ci, h: H });
       totalVoxels += H;
       colorTotals[ci] = (colorTotals[ci] || 0) + H;
+      colorPillars[ci] = (colorPillars[ci] || 0) + 1;
       colorDepthSum[ci] = (colorDepthSum[ci] || 0) + r * H;
       if (colorMaxRow[ci] === undefined || r > colorMaxRow[ci]) colorMaxRow[ci] = r;
     }
   }
   remainingVoxels = totalVoxels;
 
-  // Mosaic grid size keeping machine-gun tiles large & bold while giving massive 1200-2500+ bullet magazines!
-  qCols = 8;
-  const desiredRows = 7;
-  const targetCannons = qCols * desiredRows + (lvl >= 4 ? 8 : 0);
+  // Queue grid + underground tunnel bunkers matching video HUD counts (Lv1: 38, Lv2: 50, Lv3: 60, Lv4+: 64 = 54 + 2x5!)
+  qCols = lvl === 1 ? 7 : 8;
+  qRows = lvl === 1 ? 5 : lvl === 2 ? 6 : 7;
+  const tunnelSpecs = lvl === 1
+    ? [{ stackSize: 4 }]
+    : lvl === 2
+      ? [{ stackSize: 4 }]
+      : lvl === 3
+        ? [{ stackSize: 3 }, { stackSize: 3 }]
+        : [{ stackSize: 5 }, { stackSize: 5 }]; // 56 cells - 2 tunnel cells + 10 hidden = 64 total cannons!
+
+  const openGridCells = qCols * qRows - tunnelSpecs.length;
+  const hiddenTotal = tunnelSpecs.reduce((s, t) => s + t.stackSize, 0);
+  const targetCannons = openGridCells + hiddenTotal;
 
   const rng = makeRng(lvl * 48271 + 911);
   const colors = Object.keys(colorTotals).map(Number);
@@ -1501,10 +1635,10 @@ function buildLevel(lvl) {
   const rawPerColor = [];
   let totalChunks = 0;
   for (const ci of colors) {
-    const tot = colorTotals[ci];
-    const desired = Math.max(1, Math.round((tot / totalVoxels) * targetCannons));
-    const count = Math.min(Math.max(1, Math.floor(tot / H)), desired);
-    rawPerColor.push({ ci, tot, count });
+    const pillars = colorPillars[ci];
+    const desired = Math.max(1, Math.round((colorTotals[ci] / totalVoxels) * targetCannons));
+    const count = Math.min(pillars, desired);
+    rawPerColor.push({ ci, pillars, tot: colorTotals[ci], count });
     totalChunks += count;
   }
   while (totalChunks > targetCannons) {
@@ -1517,23 +1651,40 @@ function buildLevel(lvl) {
   while (totalChunks < targetCannons) {
     let best = null;
     for (const rc of rawPerColor) {
-      if (rc.tot / (rc.count + 1) >= H * 2 && (!best || rc.tot / rc.count > best.tot / best.count)) best = rc;
+      if (rc.pillars >= rc.count + 1 && (!best || rc.pillars / rc.count > best.pillars / best.count)) best = rc;
     }
     if (!best) break;
     best.count++;
     totalChunks++;
   }
 
-  // Build per-color magazine queues with exact voxel-to-bullet parity
+  // Build per-color magazines in whole pillars * 10 with natural variety (100..550 in steps of 10, exact parity!)
   const buckets = {};
   let nextId = 1;
   for (const rc of rawPerColor) {
-    const base = Math.floor(rc.tot / rc.count);
-    let rem = rc.tot - base * rc.count;
+    const baseP = Math.floor(rc.pillars / rc.count);
+    let remP = rc.pillars - baseP * rc.count;
+    const pArr = [];
+    for (let i = 0; i < rc.count; i++) {
+      pArr.push(baseP + (remP > 0 ? 1 : 0));
+      if (remP > 0) remP--;
+    }
+    // Redistribute whole pillars within the same color so we get authentic 100..550 magazines like the original!
+    for (let swaps = 0; swaps < rc.count * 2; swaps++) {
+      if (pArr.length < 2) break;
+      const a = (rng() * pArr.length) | 0;
+      const b = (rng() * pArr.length) | 0;
+      if (a === b) continue;
+      const maxShift = Math.min(pArr[a] - 8, 56 - pArr[b]);
+      if (maxShift >= 3) {
+        const shift = 2 + ((rng() * Math.min(16, maxShift - 1)) | 0);
+        pArr[a] -= shift;
+        pArr[b] += shift;
+      }
+    }
     buckets[rc.ci] = [];
     for (let i = 0; i < rc.count; i++) {
-      const ammo = base + (rem > 0 ? 1 : 0);
-      if (rem > 0) rem--;
+      const ammo = pArr[i] * H;
       buckets[rc.ci].push({
         id: nextId++,
         color: rc.ci,
@@ -1543,12 +1694,13 @@ function buildLevel(lvl) {
         priority: 0,
         mystery: false,
         ice: 0,
+        maxIce: 0,
         linkId: 0,
       });
     }
   }
 
-  // Trace actual front-to-back (r = D-1 -> 0) exposure wave so needed colors are never unfairly buried 5 rows deep!
+  // Trace actual front-to-back (r = D-1 -> 0) exposure wave
   const seenVox = {};
   const emittedIdx = {};
   let waveStep = 0;
@@ -1556,7 +1708,6 @@ function buildLevel(lvl) {
 
   const allCannons = [];
   for (let r = D - 1; r >= 0; r--) {
-    // Randomize column scan per depth slice so left/right colors interleave naturally
     const colOrder = Array.from({ length: W }, (_, i) => i);
     for (let i = W - 1; i > 0; i--) {
       const j = (rng() * (i + 1)) | 0;
@@ -1568,14 +1719,12 @@ function buildLevel(lvl) {
       const list = buckets[ci];
       while (emittedIdx[ci] < list.length) {
         const idxInColor = emittedIdx[ci];
-        // Trigger cannon emission as soon as ~35% of its voxel slice starts appearing on the firing front
         let prevSum = 0;
         for (let k = 0; k < idxInColor; k++) prevSum += list[k].ammo;
         const triggerAt = prevSum + list[idxInColor].ammo * 0.35;
         if (seenVox[ci] >= triggerAt || r === 0) {
           const cn = list[idxInColor];
           cn.wave = waveStep++;
-          // Local tactical puzzle shuffle (~1.1 rows) without burying outer-shell colors at the bottom
           cn.priority = -cn.wave + (rng() - 0.5) * (qCols * 1.15);
           allCannons.push(cn);
           emittedIdx[ci]++;
@@ -1585,7 +1734,6 @@ function buildLevel(lvl) {
       }
     }
   }
-  // Safety flush any remaining cannons
   for (const rc of rawPerColor) {
     const list = buckets[rc.ci];
     while (emittedIdx[rc.ci] < list.length) {
@@ -1598,36 +1746,71 @@ function buildLevel(lvl) {
 
   allCannons.sort((a, b) => b.priority - a.priority);
 
-  qRows = Math.max(4, Math.min(desiredRows, Math.ceil(allCannons.length / qCols)));
   queue = Array.from({ length: qCols }, () => Array(qRows).fill(null));
+  tunnels = Array.from({ length: qCols }, () => Array(qRows).fill(null));
   buried = Array.from({ length: qCols }, () => Array.from({ length: qRows }, () => []));
 
+  // Place directional underground tunnel bunkers inside the mosaic (e.g. Lv4: (1,2) facing DOWN & (6,4) facing LEFT!)
+  // dirIdx: 0 = DOWN (0,1), 1 = LEFT (-1,0), 2 = UP (0,-1), 3 = RIGHT (1,0)
+  const DIRS = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+  const candidates = lvl === 4
+    ? [[1, 2, 0], [6, 4, 1]]
+    : [
+        [1, 2, 0], [qCols - 2, Math.min(qRows - 2, 4), 1],
+        [2, Math.min(qRows - 2, 3), 2], [qCols - 3, 2, 3],
+      ];
+
+  const placedTunnels = [];
+  for (let ti = 0; ti < tunnelSpecs.length; ti++) {
+    const pick = candidates[(ti + (lvl % 2)) % candidates.length];
+    let tc = Math.max(1, Math.min(qCols - 2, pick[0]));
+    let tr = Math.max(1, Math.min(qRows - 2, pick[1]));
+    let dIdx = pick[2];
+    if (tunnels[tc][tr]) { tc = qCols - 2 - ti; tr = Math.min(qRows - 2, 2 + ti); }
+    let [dx, dy] = DIRS[dIdx];
+    if (tc + dx < 0 || tc + dx >= qCols || tr + dy < 0 || tr + dy >= qRows || tunnels[tc + dx]?.[tr + dy]) {
+      dIdx = 0; [dx, dy] = DIRS[0];
+    }
+    const tun = { c: tc, r: tr, dx, dy, dirIdx: dIdx, stack: [] };
+    tunnels[tc][tr] = tun;
+    placedTunnels.push(tun);
+  }
+
+  // Reserve mid-to-late wave cannons for underground bunkers so they drive out one-by-one when needed!
+  const visibleCannons = allCannons.slice(0, openGridCells);
+  const hiddenPool = allCannons.slice(openGridCells);
+  let hPtr = 0;
+  for (const tun of placedTunnels) {
+    const want = tunnelSpecs[placedTunnels.indexOf(tun)].stackSize;
+    for (let k = 0; k < want && hPtr < hiddenPool.length; k++) {
+      const cn = hiddenPool[hPtr++];
+      cn.riseDir = tun.dirIdx;
+      tun.stack.push(cn);
+    }
+    buried[tun.c][tun.r] = tun.stack; // keep reference for balance checks
+  }
+
   let idx = 0;
-  for (let r = 0; r < qRows && idx < allCannons.length; r++) {
+  for (let r = 0; r < qRows && idx < visibleCannons.length; r++) {
+    const freeCols = [];
+    for (let c = 0; c < qCols; c++) if (!tunnels[c][r]) freeCols.push(c);
     const rowItems = [];
-    for (let c = 0; c < qCols && idx < allCannons.length; c++) {
-      rowItems.push(allCannons[idx++]);
+    for (let k = 0; k < freeCols.length && idx < visibleCannons.length; k++) {
+      rowItems.push(visibleCannons[idx++]);
     }
     for (let i = rowItems.length - 1; i > 0; i--) {
       const j = (rng() * (i + 1)) | 0;
       [rowItems[i], rowItems[j]] = [rowItems[j], rowItems[i]];
     }
-    for (let c = 0; c < rowItems.length; c++) {
-      queue[c][r] = rowItems[c];
+    for (let k = 0; k < rowItems.length; k++) {
+      queue[freeCols[k]][r] = rowItems[k];
     }
   }
 
-  // Later-wave cannons emerge in order from marked directional hatches.
-  for (let ri = 0; idx < allCannons.length; idx++, ri++) {
-    const c = ri % qCols, r = qRows - 1;
-    const cn = allCannons[idx];
-    cn.riseDir = (ri + lvl) % 4;
-    buried[c][r].push(cn);
-  }
-
-  // Special mechanics matching Play Store screenshots
+  // Special mechanics matching gameplay videos (Mystery '?', Golden Linked Pairs, Frosted Ice Cubes!)
+  const isTunnelExit = (c, r) => placedTunnels.some(t => t.c + t.dx === c && t.r + t.dy === r);
   if (lvl >= 2) {
-    const mystCount = Math.min(8, 2 + Math.floor(lvl * 0.7));
+    const mystCount = Math.min(7, 2 + Math.floor(lvl * 0.7));
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < mystCount; tries++) {
       const c = (rng() * qCols) | 0;
@@ -1644,7 +1827,8 @@ function buildLevel(lvl) {
       const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
       const c = (rng() * (qCols - 1)) | 0;
       const a = queue[c][r], b = queue[c + 1][r];
-      if (a && b && !a.linkId && !b.linkId && !a.mystery && !b.mystery && a.ice === 0 && b.ice === 0) {
+      if (a && b && !isTunnelExit(c, r) && !isTunnelExit(c + 1, r) &&
+          !a.linkId && !b.linkId && !a.mystery && !b.mystery && a.ice === 0 && b.ice === 0) {
         a.linkId = nextLink; b.linkId = nextLink; nextLink++; placed++;
       }
     }
@@ -1653,12 +1837,12 @@ function buildLevel(lvl) {
     const iceCount = Math.min(4, Math.floor((lvl - 1) / 2) + 1);
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < iceCount; tries++) {
-      const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
+      const r = 2 + ((rng() * Math.max(1, qRows - 2)) | 0);
       const c = (rng() * qCols) | 0;
       const cn = queue[c][r];
-      // Never freeze early wave cannons needed immediately to peel the outer wall!
-      if (cn && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
-        cn.ice = lvl === 4 ? 5 : 1 + ((rng() * Math.min(3, r + 1)) | 0);
+      if (cn && !isTunnelExit(c, r) && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
+        cn.ice = lvl === 4 && placed === 0 ? 5 : 2 + ((rng() * 3) | 0);
+        cn.maxIce = cn.ice;
         placed++;
       }
     }
@@ -1667,6 +1851,7 @@ function buildLevel(lvl) {
   for (let c = 0; c < qCols; c++) {
     if (queue[c][0] && queue[c][0].mystery) queue[c][0].mystery = false;
   }
+  pumpTunnels(false);
   revealAccessibleMysteries(false);
 
   totalCannons = allCannons.length;
@@ -1698,16 +1883,44 @@ function buildLevel(lvl) {
   hideHint();
 }
 
+function isCellBlocked(c, r) {
+  return !!(queue[c]?.[r] || tunnels[c]?.[r]);
+}
+
+// Automatically drive out the next hidden cannon from any underground bunker whose exit cell just opened!
+function pumpTunnels(withFx = true) {
+  let moved = false;
+  for (let c = 0; c < qCols; c++) {
+    for (let r = 0; r < qRows; r++) {
+      const tun = tunnels[c]?.[r];
+      if (!tun || !tun.stack.length) continue;
+      const tc = c + tun.dx, tr = r + tun.dy;
+      if (tc < 0 || tc >= qCols || tr < 0 || tr >= qRows) continue;
+      if (!queue[tc][tr] && !tunnels[tc][tr]) {
+        const next = tun.stack.shift();
+        next.mystery = false;
+        next.rise = withFx ? 0.30 : 0;
+        next.riseDur = 0.30;
+        next.riseDir = tun.dirIdx; // drives out along bunker direction!
+        queue[tc][tr] = next;
+        moved = true;
+        if (withFx) sfxSlide();
+      }
+    }
+  }
+  return moved;
+}
+
 // 4-directional accessibility map: a cannon is reachable if it is in row 0
-// OR orthogonally adjacent to any empty-cell corridor connected to row 0!
+// OR orthogonally adjacent to any empty-cell corridor connected to row 0 (tunnels act as solid bunkers)!
 function computeAccessible() {
   const acc = Array.from({ length: qCols }, () => Array(qRows).fill(false));
   const vis = Array.from({ length: qCols }, () => Array(qRows).fill(false));
   const q = [];
 
   for (let c = 0; c < qCols; c++) {
-    acc[c][0] = true;
-    if (!queue[c][0]) {
+    if (!tunnels[c]?.[0]) acc[c][0] = true;
+    if (!isCellBlocked(c, 0)) {
       vis[c][0] = true;
       q.push([c, 0]);
     }
@@ -1720,8 +1933,8 @@ function computeAccessible() {
     for (const [dx, dy] of dirs) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || nx >= qCols || ny < 0 || ny >= qRows) continue;
-      acc[nx][ny] = true;
-      if (!queue[nx][ny] && !vis[nx][ny]) {
+      if (!tunnels[nx]?.[ny]) acc[nx][ny] = true;
+      if (!isCellBlocked(nx, ny) && !vis[nx][ny]) {
         vis[nx][ny] = true;
         q.push([nx, ny]);
       }
@@ -1730,15 +1943,15 @@ function computeAccessible() {
   return acc;
 }
 
-// Shortest 4-directional exit path from (startC, startR) through empty cells to row 0
+// Shortest 4-directional exit path from (startC, startR) through empty cells (around bunkers!) to row 0
 function findExitPath(startC, startR) {
+  if (tunnels[startC]?.[startR]) return null;
   if (startR === 0) return [[startC, 0]];
   const prev = Array.from({ length: qCols }, () => Array(qRows).fill(null));
   const vis = Array.from({ length: qCols }, () => Array(qRows).fill(false));
   const q = [[startC, startR]];
   vis[startC][startR] = true;
 
-  // Prefer moving upward first, then sideways, then downward
   const dirs = [[0, -1], [-1, 0], [1, 0], [0, 1]];
   let head = 0;
   while (head < q.length) {
@@ -1746,11 +1959,10 @@ function findExitPath(startC, startR) {
     for (const [dx, dy] of dirs) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || nx >= qCols || ny < 0 || ny >= qRows) continue;
-      if (vis[nx][ny] || queue[nx][ny]) continue; // can only travel through empty cells!
+      if (vis[nx][ny] || isCellBlocked(nx, ny)) continue;
       vis[nx][ny] = true;
       prev[nx][ny] = [cx, cy];
       if (ny === 0) {
-        // Reconstruct path from (startC, startR) -> ... -> (nx, 0)
         const path = [[nx, 0]];
         let cur = prev[nx][0];
         while (cur) {
@@ -1848,6 +2060,14 @@ function decrementIce() {
 function tryLaunchFromQueue(col, row) {
   if (status !== 'play') return false;
   if (col < 0 || col >= qCols || row < 0 || row >= qRows) return false;
+  const tun = tunnels[col]?.[row];
+  if (tun) {
+    sfxError();
+    if (tun.stack.length > 0) {
+      showHint(`Подземный бункер (${tun.stack.length}): освободи клетку перед выездом!`);
+    }
+    return false;
+  }
   const cn = queue[col][row];
   if (!cn) return false;
   if ((cn.rise || 0) > 0) return false;
@@ -1913,10 +2133,11 @@ function tryLaunchFromQueue(col, row) {
 }
 
 function releaseQueueCell(col, row) {
-  const reserve = buried[col]?.[row];
+  const reserve = (!tunnels[col]?.[row]) && buried[col]?.[row];
   const next = reserve && reserve.shift();
   queue[col][row] = next || null;
-  if (next) { next.rise = 0.34; next.riseDur = 0.34; }
+  if (next) { next.rise = 0.30; next.riseDur = 0.30; }
+  pumpTunnels(true);
 }
 
 function launchSingle(col, row, pathCells) {
@@ -1924,11 +2145,11 @@ function launchSingle(col, row, pathCells) {
   const si = firstFreeSlot();
   if (!cn || si < 0) return;
 
-  releaseQueueCell(col, row);
+  queue[col][row] = null;
   cn.mystery = false;
   cn.linkId = 0;
 
-  // Build smooth screen-space corridor waypoints (sideways/up through open white cells, then hop to slot!)
+  // Build smooth screen-space corridor waypoints BEFORE pumping underground bunker into (col, row)
   const waypoints = (pathCells && pathCells.length ? pathCells : [[col, row]]).map(([pc, pr]) => cellCenter(pc, pr));
   const exitTop = waypoints[waypoints.length - 1];
   if (pathCells && pathCells.length > 1) {
@@ -1936,16 +2157,21 @@ function launchSingle(col, row, pathCells) {
   }
   const dur = Math.min(0.36, 0.20 + Math.max(0, waypoints.length - 1) * 0.032);
 
+  // Now let any adjacent underground bunker drive its next hidden cannon into (col, row)!
+  releaseQueueCell(col, row);
+
   slots[si] = {
     cannon: cn,
     recoil: 0,
     muzzleFlash: 0,
     aimYaw: 0,
     targetAimYaw: 0,
-    sweepC: (si / Math.max(1, maxSlots - 1)) * (W - 1),
-    sweepDir: si % 2 === 0 ? 1 : -1,
+    sweepC: 0, // Always begin horizontal edge-to-edge sweep from left edge of skyscraper!
+    sweepDir: 1,
+    lockedPillar: null,
+    lockedCol: 0,
     shotParity: 0,
-    cd: 0.03,
+    cd: 0.02,
     orbSkip: 0,
     inFlight: 0,
     arriving: dur,
@@ -2728,13 +2954,17 @@ function computeLayout() {
     return { m: mat4Mul(proj, mat4LookAt(ex, ey, ez, targetX, targetY, targetZ, 0, 1, 0)), eye: [ex, ey, ez] };
   };
 
+  // Measure front active zone of skyscraper (front ~30 rows) when zoomed in so the 32-col front wall
+  // stretches edge-to-edge across the mobile screen while deeper rows extend off top-left just like the video!
   const hw = W * 0.5, hd = D * 0.5;
+  const visDepth = W * 0.92 + (D - W * 0.92) * zoomLerp;
+  const zBackBound = Math.max(-hd, hd - visDepth);
   const cm = cannonMetrics();
   const measureBounds = (m) => {
     let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
     for (const sx of [-hw, hw]) {
       for (const sy of [0, H]) {
-        for (const sz of [-hd, hd]) {
+        for (const sz of [zBackBound, hd]) {
           const p = project3D(sx, sy, sz, m);
           if (p.x < sMinX) sMinX = p.x;
           if (p.x > sMaxX) sMaxX = p.x;
@@ -2758,9 +2988,13 @@ function computeLayout() {
       const pTop = project3D(wp.x, cm.baseS * 2.15, wp.z, m);
       if (pTop.y < slMinY) slMinY = pTop.y;
     }
+    // Front firing wall left/right corners (x = -hw..+hw at z = +hd)
+    const fl = project3D(-hw, 0, hd, m);
+    const fr = project3D(hw, H * 0.5, hd, m);
     return {
       sMinX, sMaxX, sMinY, sMaxY,
       slMinX, slMaxX, slMinY, slMaxY,
+      flX: fl.x, frX: fr.x,
       allMinX: Math.min(sMinX, slMinX),
       allMaxX: Math.max(sMaxX, slMaxX),
       allMinY: Math.min(sMinY, slMinY),
@@ -2768,62 +3002,68 @@ function computeLayout() {
     };
   };
 
-  // Step 1: Scale-invariant probe at d0 = W * 6.0
-  let tx = 0, ty = H * 0.36, tz = W * 0.06;
-  const d0 = Math.max(180, W * 6.0);
+  // Step 1: Scale-invariant probe
+  let tx = 0, ty = H * 0.45, tz = hd - W * 0.28 * (1 - zoomLerp);
+  const d0 = Math.max(180, W * 6.5);
   const probe = measureBounds(makeMvp(d0, tx, ty, tz).m);
+  const frontSpanPx = Math.max(10, probe.frX - probe.flX);
   const probeW = Math.max(10, probe.allMaxX - probe.allMinX);
   const probeH = Math.max(10, probe.allMaxY - probe.allMinY);
 
-  const topMargin = (aspect < 0.65 ? -40 : 10) + zoomLerp * 58;
-  const botLimit = gridY - 14;
+  const topMargin = (aspect < 0.65 ? -36 : 10) + zoomLerp * 56;
+  const botLimit = gridY - 12;
   const availH = Math.max(180, botLimit - topMargin);
-  const targetW = cw * ((aspect < 0.65 ? 1.83 - zoomLerp * 0.65 : 0.92) - zoomLerp * 0.24);
-  const targetH = availH * ((aspect < 0.65 ? 1.235 - zoomLerp * 0.105 : 0.98) - zoomLerp * 0.18);
 
-  let dist = d0 * Math.max(probeW / targetW, probeH / targetH);
+  let dist;
+  if (aspect < 0.65 && zoomLerp < 0.5) {
+    // Exact mobile portrait scale from video: front 32-column wall spans ~94% of screen width (x ≈ 3%..97%)!
+    const wantFrontSpan = cw * (0.94 - zoomLerp * 0.26);
+    dist = d0 * (frontSpanPx / wantFrontSpan);
+  } else {
+    const targetW = cw * (0.92 - zoomLerp * 0.20);
+    const targetH = availH * (0.96 - zoomLerp * 0.16);
+    dist = d0 * Math.max(probeW / targetW, probeH / targetH);
+  }
 
-  // Step 2: Fit skyscraper + full-width large 3D machine-gun pads cleanly inside screen & above boosters/grid
+  // Step 2: Anchor front firing wall & all 8 diagonal pads right above boosters and queue grid!
   let res = makeMvp(dist, tx, ty, tz);
-  for (let iter = 0; iter < 7; iter++) {
+  for (let iter = 0; iter < 8; iter++) {
     const b = measureBounds(res.m);
-    const curMidX = (b.allMinX + b.allMaxX) * 0.5;
-    const curMidY = (b.allMinY + b.allMaxY) * 0.5;
-    const wantMidX = cw * 0.5;
-    const centerY = topMargin + availH * 0.51;
-    const anchor = portrait;
-    const wantMidY = centerY + (curMidY + botLimit - b.slMaxY - centerY) * anchor;
-
     const worldPerPxX = (2 * dist * tanHalfX) / cw;
     const worldPerPxY = (2 * dist * tanHalfY) / ch;
 
-    let errX = curMidX - wantMidX;
-    if (aspect < 0.65) errX += (b.slMaxX - (cw - 14) - errX) * (1 - zoomLerp);
-    if (b.slMaxX > cw - 14) errX = (b.slMaxX - (cw - 14)) * 1.15;
-    else if (b.slMinX < 14) errX = -(14 - b.slMinX) * 1.15;
+    const curMidX = portrait > 0.5 ? (b.flX + b.frX) * 0.5 : (b.allMinX + b.allMaxX) * 0.5;
+    let errX = curMidX - cw * 0.50;
+    if (b.slMaxX > cw - 10) errX = (b.slMaxX - (cw - 10)) * 1.12;
+    else if (b.slMinX < 10) errX = -(10 - b.slMinX) * 1.12;
 
     tx += errX * worldPerPxX * Math.cos(yaw) * 0.85;
     tz += errX * worldPerPxX * Math.sin(yaw) * 0.85;
 
     let worstOverY = 0;
+    let bestGapY = Infinity;
     for (let i = 0; i < MAX_SLOTS; i++) {
       const wp = slotWorldPos(i);
       const sp = project3D(wp.x, 0, wp.z + cm.padHD, res.m);
       const spC = project3D(wp.x, 0, wp.z, res.m);
-      const overBoost = spC.x + 24 > boostX && spC.x - 24 < boostX + boostTotalW;
-      const ceiling = overBoost ? (boostY - 12) : (gridY - 15);
+      const overBoost = spC.x + 22 > boostX && spC.x - 22 < boostX + boostTotalW;
+      const ceiling = overBoost ? (boostY - 12) : (gridY - 16);
       if (sp.y > ceiling) worstOverY = Math.max(worstOverY, sp.y - ceiling);
+      bestGapY = Math.min(bestGapY, ceiling - sp.y);
     }
 
-    if (worstOverY > 1.5) {
+    if (worstOverY > 1.0) {
       ty -= worstOverY * worldPerPxY * 0.95;
-      if (b.sMinY < topMargin - 16) dist *= 1.035;
-    } else {
-      const errY = curMidY - wantMidY;
-      ty -= errY * worldPerPxY * 0.72;
+    } else if (portrait > 0.5 && bestGapY > 6) {
+      // Pull skyscraper + 8 slots snugly down toward the lower action zone like in the original video!
+      ty += Math.min(bestGapY - 4, 40) * worldPerPxY * 0.75;
+    } else if (portrait <= 0.5) {
+      const curMidY = (b.allMinY + b.allMaxY) * 0.5;
+      const wantMidY = topMargin + availH * 0.50;
+      ty -= (curMidY - wantMidY) * worldPerPxY * 0.72;
     }
 
-    if (b.slMaxX - b.slMinX > cw - 24) dist *= 1.04;
+    if (b.slMaxX - b.slMinX > cw - 16) dist *= 1.035;
 
     res = makeMvp(dist, tx, ty, tz);
   }
@@ -3185,6 +3425,10 @@ function drawFiringSlots() {
         muzzleFlash: 0,
         landBounce: 0,
       });
+      // Show bold ammo counter while driving along white corridor too (exact match to video 13:02 & 16:36!)
+      if (p < 0.45 && s.cannon.ammo > 0) {
+        drawOutlinedText(String(s.cannon.ammo), drawX, drawY + layout.slotUnit * 0.28, 14, '#ffffff', '#1e1345', 4.5);
+      }
     } else if (!gl) {
       // Fallback 2D cannon only if WebGL is unavailable
       drawCannonMascot(to.x, to.y - layout.slotUnit * 0.25 + Math.sin(s.bob) * 1.2, layout.slotUnit * 1.12, s.cannon.color, s.cannon.ammo, {
@@ -3404,7 +3648,73 @@ function drawQueueGrid() {
     }
   }
 
-  // Draw cannons, mystery '?', glassy ice cubes, and golden linked pairs
+  // Draw directional underground bunker tunnels (exact match to video (1,2) DOWN & (6,4) LEFT!)
+  for (let r = 0; r < qRows; r++) {
+    for (let c = 0; c < qCols; c++) {
+      const tun = tunnels[c]?.[r];
+      if (!tun) continue;
+      const p = cellCenter(c, r);
+      const hs = tileSize * 0.5;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      // dirIdx: 0 = DOWN (+Y), 1 = LEFT (-X -> rot +PI/2), 2 = UP (-Y -> rot PI), 3 = RIGHT (+X -> rot -PI/2)
+      const rotMap = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
+      ctx.rotate(rotMap[tun.dirIdx] || 0);
+
+      // 1. Recessed periwinkle-blue underground ramp pit opening toward +Y (exit side)
+      ctx.fillStyle = '#5e8ef0';
+      drawRoundedRect(-hs + 2, -hs + 2, tileSize - 4, tileSize - 4, 6.5);
+      ctx.fill();
+      ctx.fillStyle = '#253f82';
+      drawRoundedRect(-hs + 5, -hs * 0.12, tileSize - 10, hs * 1.02, 5);
+      ctx.fill();
+
+      // 2. Peek of the next hidden blaster waiting inside the underground ramp!
+      if (tun.stack.length > 0) {
+        const nextSh = getShades(tun.stack[0].color);
+        ctx.fillStyle = nextSh.dark;
+        drawRoundedRect(-hs * 0.56, hs * 0.02, hs * 1.12, hs * 0.68, 4.5);
+        ctx.fill();
+        ctx.fillStyle = nextSh.base;
+        drawRoundedRect(-hs * 0.56, -hs * 0.04, hs * 1.12, hs * 0.58, 4.5);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.42)';
+        drawRoundedRect(-hs * 0.40, 0, hs * 0.80, hs * 0.20, 2);
+        ctx.fill();
+      }
+
+      // 3. Glossy white/ice-blue arched bunker hood covering the back 56% of the cell
+      ctx.fillStyle = '#8cb0f8';
+      drawRoundedRect(-hs + 2, -hs + 2, tileSize - 4, tileSize * 0.58, 6.5);
+      ctx.fill();
+      const hg = ctx.createLinearGradient(0, -hs + 2, 0, hs * 0.06);
+      hg.addColorStop(0, '#ffffff');
+      hg.addColorStop(0.75, '#eef4ff');
+      hg.addColorStop(1, '#d6e4ff');
+      ctx.fillStyle = hg;
+      drawRoundedRect(-hs + 3, -hs + 2.5, tileSize - 6, tileSize * 0.52, 5.5);
+      ctx.fill();
+
+      // Subtle directional exit chevron on the ramp lip
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.beginPath();
+      ctx.moveTo(0, hs * 0.82);
+      ctx.lineTo(-4.5, hs * 0.64);
+      ctx.lineTo(4.5, hs * 0.64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 4. Upright remaining hidden-cannon counter on the white bunker roof!
+      if (tun.stack.length > 0) {
+        const offMap = [[0, -tileSize * 0.21], [tileSize * 0.20, 0], [0, tileSize * 0.21], [-tileSize * 0.20, 0]];
+        const [ox, oy] = offMap[tun.dirIdx] || [0, 0];
+        drawOutlinedText(String(tun.stack.length), p.x + ox, p.y + oy, Math.round(tileSize * 0.40), '#4a77dc', '#ffffff', 3.5);
+      }
+    }
+  }
+
+  // Draw cannons, mystery '?', glassy cracking ice cubes, and golden linked pairs
   const accessible = computeAccessible();
   const drawnLinks = new Set();
   for (let r = 0; r < qRows; r++) {
@@ -3422,70 +3732,64 @@ function drawQueueGrid() {
       const wiggleX = cn.shake > 0 ? Math.sin(cn.shake * 55) * 4.5 : 0;
 
       if (cn.mystery) {
-        // Cute pale-ivory 3D machine-gun silhouette + bold Play Store '?' (1:1 original!)
-        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.98, IDX.W, null, { facingSlab: false });
-        drawOutlinedText('?', p.x + wiggleX, p.y + 1.5, Math.round(tileSize * 0.54), '#ffffff', '#2c2452', 4.4);
+        // Confetti-dotted pastel mystery tile + bold violet '?' matching original screenshots!
+        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.96, IDX.W, null, { facingSlab: false });
+        const dots = [['#ff6fb5', -9, -6], ['#3cc8ff', 10, -5], ['#ffd93b', -8, 8], ['#44db4a', 9, 7]];
+        for (const [dc, dx, dy] of dots) {
+          ctx.fillStyle = dc;
+          ctx.beginPath();
+          ctx.arc(p.x + wiggleX + dx * (tileSize / 46), p.y + dy * (tileSize / 46), 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawOutlinedText('?', p.x + wiggleX, p.y + 1.5, Math.round(tileSize * 0.54), '#8a5cf5', '#ffffff', 4.0);
       } else {
         const isReady = unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
         const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c + r)) : 0;
         const bobY = isReady ? -Math.sin(timeSec * 4.6 + c + r) * 1.1 : 0;
         const rise = (cn.rise || 0) / Math.max(0.001, cn.riseDur || 1);
-        const axes = [[0,1],[-1,0],[0,-1],[1,0]];
-        const [rx,ry] = axes[cn.riseDir || 0];
-        const yOff = (unlocked ? 1.6 : 2.4) + bobY + ry * rise * tileSize * .26;
-        const riseX = rx * rise * tileSize * .26;
+        // Slide smoothly out of the adjacent underground bunker along riseDir!
+        const axes = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        const [rx, ry] = axes[cn.riseDir || 0];
+        const yOff = (unlocked ? 1.6 : 2.4) + bobY + ry * rise * (tileSize + gap) * 0.82;
+        const riseX = rx * rise * (tileSize + gap) * 0.82;
 
-        // Keep ALL machine guns 100% rich, larger & vivid inside the Play Store jewel-box grid!
-        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.98 - rise * .22), cn.color, cn.ammo, {
+        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.97 - rise * 0.14), cn.color, cn.ammo, {
           facingSlab: false,
           readyGlow,
         });
       }
 
-      const reserves = buried[c]?.[r] || [];
-      if (reserves.length) {
-        // Directional hatch indicates a concealed magazine beneath this cell.
-        ctx.save();
-        ctx.translate(x + tileSize * .79, y + tileSize * .79);
-        ctx.fillStyle = '#493781';
-        ctx.beginPath(); ctx.arc(0, 0, tileSize * .17, 0, Math.PI * 2); ctx.fill();
-        ctx.rotate((reserves[0].riseDir || 0) * Math.PI / 2);
-        ctx.fillStyle = '#fff'; ctx.beginPath();
-        ctx.moveTo(0, -tileSize * .10); ctx.lineTo(tileSize * .085, tileSize * .02);
-        ctx.lineTo(-tileSize * .085, tileSize * .02); ctx.closePath(); ctx.fill();
-        ctx.restore();
-      }
       if (cn.ice > 0) {
-        // Chunky 3D glossy frosted crystal ice cube matching Play Store #3/#4/#5!
+        // Translucent frosted cyan ice block that visibly melts/lowers as cannons clear (video 15:16 & 15:56)!
         ctx.save();
-        // Thick icy cyan 3D bottom lip
-        ctx.fillStyle = 'rgba(46, 152, 238, 0.82)';
-        drawRoundedRect(x + 2 + wiggleX, y + 4.5, tileSize - 4, tileSize - 5.5, 7);
+        const maxI = Math.max(cn.ice, cn.maxIce || 3);
+        const meltFrac = Math.max(0.46, cn.ice / maxI);
+        const iceH = (tileSize - 5.5) * meltFrac;
+        const iceY = y + tileSize - 3.5 - iceH;
+
+        ctx.fillStyle = 'rgba(46, 152, 238, 0.78)';
+        drawRoundedRect(x + 2 + wiggleX, iceY + 2.5, tileSize - 4, iceH, 7);
         ctx.fill();
-        // Translucent frosty sky-blue top cube face
-        const ig = ctx.createLinearGradient(x, y + 1, x + tileSize, y + tileSize - 2);
-        ig.addColorStop(0, 'rgba(205, 246, 255, 0.78)');
-        ig.addColorStop(0.5, 'rgba(116, 212, 255, 0.62)');
-        ig.addColorStop(1, 'rgba(66, 168, 248, 0.76)');
+        const ig = ctx.createLinearGradient(x, iceY, x + tileSize, iceY + iceH);
+        ig.addColorStop(0, 'rgba(215, 248, 255, 0.74)');
+        ig.addColorStop(0.5, 'rgba(122, 214, 255, 0.56)');
+        ig.addColorStop(1, 'rgba(66, 168, 248, 0.72)');
         ctx.fillStyle = ig;
-        drawRoundedRect(x + 2 + wiggleX, y + 1.5, tileSize - 4, tileSize - 6, 7);
+        drawRoundedRect(x + 2 + wiggleX, iceY, tileSize - 4, iceH, 7);
         ctx.fill();
 
-        // Crisp crystalline diagonal glass glints
         ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
         ctx.beginPath();
-        ctx.moveTo(x + 5 + wiggleX, y + 3);
-        ctx.lineTo(x + tileSize * 0.46 + wiggleX, y + 3);
-        ctx.lineTo(x + 5 + wiggleX, y + tileSize * 0.44);
+        ctx.moveTo(x + 5 + wiggleX, iceY + 2);
+        ctx.lineTo(x + tileSize * 0.46 + wiggleX, iceY + 2);
+        ctx.lineTo(x + 5 + wiggleX, iceY + iceH * 0.48);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
         ctx.lineWidth = 2.0;
-        drawRoundedRect(x + 2.5 + wiggleX, y + 2, tileSize - 5, tileSize - 6.5, 6.5);
+        drawRoundedRect(x + 2.5 + wiggleX, iceY + 0.5, tileSize - 5, iceH - 1, 6.5);
         ctx.stroke();
-
-        drawOutlinedText(String(cn.ice), p.x + wiggleX, p.y + 0.5, Math.round(tileSize * 0.46), '#ffffff', '#154d96', 4.4);
         ctx.restore();
       }
 
@@ -3801,7 +4105,7 @@ if (typeof window !== 'undefined') {
     computeAccessible,
     getState: () => ({
       level, W, D, H, totalVoxels, remainingVoxels,
-      qCols, qRows, queue, buried, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
+      qCols, qRows, queue, buried, tunnels, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
       columns,
     }),
   };

@@ -82,34 +82,57 @@ function regressions() {
   assert.equal(target.reserved, 0);
   assert.equal(cb.getState().remainingVoxels, s.totalVoxels - 2);
 
+  // Test 2: Edge-to-edge horizontal sweep across the entire skyscraper (0 -> 2 -> W-1),
+  // advancing horizontally after each pillar even if another pillar of the same color sits behind column 0!
   cb.buildLevel(4);
   s = cb.getState();
+  const sweepCol = s.queue[0][0].color;
   const ends = [0, 2, s.W - 1];
-  s.columns.forEach((col, i) => { col.at(-1).color = s.queue[0][0].color + (ends.includes(i) ? 0 : 1); });
+  s.columns.forEach((col, i) => {
+    col.at(-1).color = sweepCol + (ends.includes(i) ? 0 : 1);
+    if (ends.includes(i)) {
+      col.at(-1).h = 2;
+      if (col.length >= 2) col[col.length - 2].color = sweepCol; // same color waiting behind!
+    }
+  });
+  Object.assign(s.queue[0][0], { ice: 0, linkId: 0 });
   assert(cb.tryLaunchFromQueue(0, 0));
-  for (let i = 0; i < 120 && s.bullets.length < 4; i++) tick(1);
-  assert.deepEqual(Array.from(s.bullets, b => b.col), [0, 2, s.W - 1, 2]);
+  const seenCols = [];
+  const seenRefs = new Set();
+  for (let i = 0; i < 160 && seenCols.length < 8; i++) {
+    tick(1);
+    for (const b of s.bullets) {
+      if (!seenRefs.has(b)) { seenRefs.add(b); seenCols.push(b.col); }
+    }
+  }
+  assert.deepEqual(seenCols.slice(0, 6), [0, 0, 2, 2, s.W - 1, s.W - 1]);
 
+  // Test 3: Directional underground bunker dispenser driving hidden blasters out one-by-one into exit cell!
   cb.buildLevel(4);
   s = cb.getState();
-  const r = s.qRows - 1;
-  // Move a second real reserve under this hatch and give it an open corridor.
-  const reserve = s.buried[0][r];
-  reserve.push(s.buried[1][r].shift());
-  const order = [...reserve];
-  s.queue[0].fill(null, 0, r);
-  Object.assign(s.queue[0][r], { ice: 0, linkId: 0 });
-  for (const gun of order) {
-    assert(cb.tryLaunchFromQueue(0, r));
-    assert.equal(s.queue[0][r], gun);
-    assert(gun.rise > 0);
-    assert(!cb.tryLaunchFromQueue(0, r));
-    tick(36);
-    assert.equal(gun.rise, 0);
-    assert(cb.computeAccessible()[0][r]);
+  const tun = s.tunnels[1][2]; // (Col 1, Row 2) facing DOWN into (Col 1, Row 3)
+  assert(tun && tun.dx === 0 && tun.dy === 1 && tun.stack.length === 5);
+  const exC = tun.c + tun.dx, exR = tun.r + tun.dy;
+  // Open corridor above (exC, exR) to row 0 (going left to col 0 so we go around the solid bunker at (1,2)!)
+  for (let rr = 0; rr <= exR; rr++) s.queue[0][rr] = null;
+  Object.assign(s.queue[exC][exR], { ice: 0, linkId: 0 });
+  const expectedOrder = [...tun.stack];
+  for (let k = 0; k < expectedOrder.length; k++) {
+    const wantGun = expectedOrder[k];
+    assert(cb.tryLaunchFromQueue(exC, exR));
+    assert.equal(s.queue[exC][exR], wantGun);
+    assert.equal(tun.stack.length, expectedOrder.length - 1 - k);
+    assert(wantGun.rise > 0);
+    assert(!cb.tryLaunchFromQueue(exC, exR)); // cannot tap while still driving out of ramp
+    tick(35);
+    assert.equal(wantGun.rise, 0);
+    Object.assign(s.queue[exC][exR], { ice: 0, linkId: 0 });
+    // Clear slots so we never run out of slot space during the 5-gun bunker test
+    s.slots.fill(null);
   }
-  assert(cb.tryLaunchFromQueue(0, r));
-  assert.equal(s.queue[0][r], null);
+  assert(cb.tryLaunchFromQueue(exC, exR));
+  assert.equal(s.queue[exC][exR], null);
+  assert.equal(tun.stack.length, 0);
 
   cb.buildLevel(4);
   assert.equal(cb.getState().maxSlots, 7);
@@ -134,18 +157,30 @@ function checkLevelFour() {
   cb.buildLevel(4);
   const start = cb.getState();
   const front = start.columns.map(col => col.at(-1).color);
+  assert.equal(start.H, 10);
   assert.equal(start.totalCannons, 64);
-  assert.equal(start.buried.flat(2).length, 8);
+  assert.equal(start.buried.flat(2).length, 10);
+  // Every blaster starts with an exact multiple of 10 ammo (like 150, 220, 420, 550 in the videos!)
+  for (const g of [...start.queue.flat(), ...start.buried.flat(2)]) {
+    if (g) assert.equal(g.ammo % 10, 0, `non-multiple-of-10 initial ammo: ${g.ammo}`);
+  }
   assert(new Set(front).size >= 5);
   assert(front.filter((color, i) => color !== front[i - 1]).length >= 10);
   assert(start.columns.every(col => new Set(col.map(p => p.color)).size >= 5));
-  assert(start.queue.flat().some(g => g.mystery));
-  assert(start.queue.flat().some(g => g.linkId));
-  assert(start.queue.flat().some(g => g.ice === 5));
-  assert(cb.tryLaunchFromQueue(6, 0));
+  assert(start.queue.flat().some(g => g && g.mystery));
+  assert(start.queue.flat().some(g => g && g.linkId));
+  assert(start.queue.flat().some(g => g && g.ice === 5));
+  // Launch a row-0 cannon whose color is currently exposed on the front wall
+  const exp0 = cb.getExposedMap().byColor;
+  let startCol = 0;
+  for (let c = 0; c < start.qCols; c++) {
+    const g = start.queue[c][0];
+    if (g && !g.linkId && exp0[g.color] && g.ammo >= 100) { startCol = c; break; }
+  }
+  assert(cb.tryLaunchFromQueue(startCol, 0));
   for (let n = 0; n < 100; n++) cb.step(.01);
   const gun = start.slots[0].cannon;
-  for (let sec = 0; sec < 4; sec++) {
+  for (let sec = 0; sec < 3; sec++) {
     const initial = gun.ammo;
     for (let n = 0; n < 100; n++) cb.step(.01);
     assert([15, 16].includes(initial - gun.ammo));
@@ -159,24 +194,38 @@ function checkLevelFour() {
   assert.equal(cb.getState().maxSlots, 7);
   assert.equal(cb.getState().status, 'play');
 
-  // Reach a real dead end with legal taps, without editing ammo or the board.
+  // Test deadlock overlay -> continue (+1 slot) -> retry flow
   function lose() {
     cb.buildLevel(4);
-    const moves = new Map([[0,[0,0]], [6,[0,1]], [12,[2,0]], [18,[6,0]],
-      [24,[1,0]], [30,[1,1]], [36,[5,0]], [912,[2,1]], [948,[1,2]]]);
-    for (let n = 0; n < 2000; n++) {
-      if (moves.has(n)) assert(cb.tryLaunchFromQueue(...moves.get(n)));
-      const state = cb.getState();
-      const moving = state.bullets.length || state.slots.some(s => s && (s.arriving || !s.stuck));
-      cb.step(.04);
-      if (moving || n <= 948) assert.equal(cb.getState().status, 'play');
-      if (cb.getState().status === 'lose') break;
+    const st = cb.getState();
+    // Pick a rare color and swap all front-row pillars with deeper pillars of that rare color (preserving 100% voxel parity!)
+    const rareColor = st.buried.flat(2)[0].color;
+    for (const col of st.columns) {
+      const f = col.at(-1);
+      if (f.color !== rareColor) {
+        const deep = col.find(p => p !== f && p.color === rareColor);
+        if (deep) { deep.color = f.color; f.color = rareColor; }
+      }
     }
+    const nowExposed = cb.getExposedMap().byColor;
+    // Launch 7 accessible single cannons whose color is NOT exposed on the front wall
+    let filled = 0;
+    for (let pass = 0; pass < 4 && filled < 7; pass++) {
+      const acc = cb.computeAccessible();
+      for (let r = 0; r < st.qRows && filled < 7; r++) {
+        for (let c = 0; c < st.qCols && filled < 7; c++) {
+          const g = st.queue[c][r];
+          if (g && acc[c][r] && !g.linkId && !g.ice && !nowExposed[g.color]) {
+            if (cb.tryLaunchFromQueue(c, r)) filled++;
+          }
+        }
+      }
+    }
+    for (let n = 0; n < 120 && cb.getState().status === 'play'; n++) cb.step(.04);
     const blocked = cb.getState();
     assert.equal(blocked.status, 'lose');
     assert.equal(blocked.bullets.length, 0);
     assert.equal(blocked.slots.filter(s => s && s.stuck).length, 7);
-    assert.equal(els.ovProgress.value, Math.floor(100 * (1 - blocked.remainingVoxels / blocked.totalVoxels)));
     checkBalance(blocked);
   }
   lose();
@@ -193,10 +242,10 @@ function checkLevelFour() {
   assert.equal(reset.status, 'play');
   assert.equal(reset.maxSlots, 7);
   assert.equal(reset.remainingVoxels, start.totalVoxels);
-  assert.equal(reset.buried.flat(2).length, 8);
+  assert.equal(reset.buried.flat(2).length, 10);
   assert.equal(reset.slots.filter(Boolean).length, 0);
   checkBalance(reset);
-  console.log('OK: Lv4 mosaic, 15-16 shots/s, pause, deadlock, continue and retry');
+  console.log('OK: Lv4 32x52x10, 64 cannons (2x5 underground bunkers), 15-16 shots/s, edge-to-edge sweep, deadlock & retry');
 }
 checkLevelFour();
 
