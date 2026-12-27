@@ -1220,9 +1220,9 @@ function buildLevel(lvl) {
   }
 
   for (let c = 0; c < qCols; c++) {
-    const t = getTopCell(c);
-    if (t && t.cannon.mystery) t.cannon.mystery = false;
+    if (queue[c][0] && queue[c][0].mystery) queue[c][0].mystery = false;
   }
+  revealAccessibleMysteries(false);
 
   totalCannons = allCannons.length;
   clearedCannons = 0;
@@ -1251,9 +1251,70 @@ function buildLevel(lvl) {
   hideHint();
 }
 
-function getTopCell(col) {
-  for (let r = 0; r < qRows; r++) {
-    if (queue[col][r]) return { col, row: r, cannon: queue[col][r] };
+// 4-directional accessibility map: a cannon is reachable if it is in row 0
+// OR orthogonally adjacent to any empty-cell corridor connected to row 0!
+function computeAccessible() {
+  const acc = Array.from({ length: qCols }, () => Array(qRows).fill(false));
+  const vis = Array.from({ length: qCols }, () => Array(qRows).fill(false));
+  const q = [];
+
+  for (let c = 0; c < qCols; c++) {
+    acc[c][0] = true;
+    if (!queue[c][0]) {
+      vis[c][0] = true;
+      q.push([c, 0]);
+    }
+  }
+
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let head = 0;
+  while (head < q.length) {
+    const [cx, cy] = q[head++];
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || nx >= qCols || ny < 0 || ny >= qRows) continue;
+      acc[nx][ny] = true;
+      if (!queue[nx][ny] && !vis[nx][ny]) {
+        vis[nx][ny] = true;
+        q.push([nx, ny]);
+      }
+    }
+  }
+  return acc;
+}
+
+// Shortest 4-directional exit path from (startC, startR) through empty cells to row 0
+function findExitPath(startC, startR) {
+  if (startR === 0) return [[startC, 0]];
+  const prev = Array.from({ length: qCols }, () => Array(qRows).fill(null));
+  const vis = Array.from({ length: qCols }, () => Array(qRows).fill(false));
+  const q = [[startC, startR]];
+  vis[startC][startR] = true;
+
+  // Prefer moving upward first, then sideways, then downward
+  const dirs = [[0, -1], [-1, 0], [1, 0], [0, 1]];
+  let head = 0;
+  while (head < q.length) {
+    const [cx, cy] = q[head++];
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || nx >= qCols || ny < 0 || ny >= qRows) continue;
+      if (vis[nx][ny] || queue[nx][ny]) continue; // can only travel through empty cells!
+      vis[nx][ny] = true;
+      prev[nx][ny] = [cx, cy];
+      if (ny === 0) {
+        // Reconstruct path from (startC, startR) -> ... -> (nx, 0)
+        const path = [[nx, 0]];
+        let cur = prev[nx][0];
+        while (cur) {
+          path.push(cur);
+          cur = prev[cur[0]][cur[1]];
+        }
+        path.reverse();
+        return path;
+      }
+      q.push([nx, ny]);
+    }
   }
   return null;
 }
@@ -1279,12 +1340,19 @@ function firstFreeSlot() {
   return -1;
 }
 
-function uncoverColumn(col) {
-  const top = getTopCell(col);
-  if (top && top.cannon.mystery) {
-    top.cannon.mystery = false;
-    const p = cellCenter(col, top.row);
-    spawnSparkles(p.x, p.y, COL[top.cannon.color], 12);
+function revealAccessibleMysteries(withFx = true) {
+  const acc = computeAccessible();
+  for (let c = 0; c < qCols; c++) {
+    for (let r = 0; r < qRows; r++) {
+      const cn = queue[c][r];
+      if (cn && cn.mystery && acc[c][r]) {
+        cn.mystery = false;
+        if (withFx && layout.tileSize) {
+          const p = cellCenter(c, r);
+          spawnSparkles(p.x, p.y, COL[cn.color], 12);
+        }
+      }
+    }
   }
 }
 
@@ -1307,32 +1375,38 @@ function decrementIce() {
 }
 
 // ============================================================
-// INTERACTION: Launching cannons & Boosters
+// INTERACTION: Launching exact tapped cannon (supports side & top corridors!)
 // ============================================================
-function tryLaunchFromQueue(col) {
+function tryLaunchFromQueue(col, row) {
   if (status !== 'play') return false;
-  const top = getTopCell(col);
-  if (!top) return false;
-  const cn = top.cannon;
+  if (col < 0 || col >= qCols || row < 0 || row >= qRows) return false;
+  const cn = queue[col][row];
+  if (!cn) return false;
 
   if (cn.ice > 0) {
+    cn.shake = 0.24;
     sfxError();
     showHint(`Лёд растает через ${cn.ice} ${cn.ice === 1 ? 'пушку' : 'пушки'}`);
     return false;
   }
 
   if (cn.linkId) {
-    const partner = findLinkedPartner(col, top.row, cn.linkId);
+    const partner = findLinkedPartner(col, row, cn.linkId);
     if (partner) {
-      const partnerTop = getTopCell(partner.col);
-      if (!partnerTop || partnerTop.row !== partner.row) {
-        sfxError();
-        showHint('Сначала освободи соседнюю пушку в связке!');
-        return false;
-      }
       if (partner.cannon.ice > 0) {
+        cn.shake = 0.24;
+        partner.cannon.shake = 0.24;
         sfxError();
         showHint('Вторая пушка в связке ещё заморожена!');
+        return false;
+      }
+      const pathA = findExitPath(col, row);
+      const pathB = findExitPath(partner.col, partner.row);
+      if (!pathA && !pathB) {
+        cn.shake = 0.24;
+        partner.cannon.shake = 0.24;
+        sfxError();
+        showHint('Путь к связке перекрыт! Освободи проход сверху или сбоку');
         return false;
       }
       if (countFreeSlots() < 2) {
@@ -1340,11 +1414,22 @@ function tryLaunchFromQueue(col) {
         showHint('Для связки нужно 2 свободных слота!');
         return false;
       }
-      launchSingle(col, top.row);
-      launchSingle(partner.col, partner.row);
+      const finalPathA = pathA || [[col, row], ...pathB];
+      const finalPathB = pathB || [[partner.col, partner.row], ...pathA];
+      launchSingle(col, row, finalPathA);
+      launchSingle(partner.col, partner.row, finalPathB);
+      revealAccessibleMysteries(true);
       sfxLaunch();
       return true;
     }
+  }
+
+  const path = findExitPath(col, row);
+  if (!path) {
+    cn.shake = 0.24;
+    sfxError();
+    showHint('Путь перекрыт! Освободи проход сверху или сбоку');
+    return false;
   }
 
   if (countFreeSlots() < 1) {
@@ -1352,12 +1437,13 @@ function tryLaunchFromQueue(col) {
     showHint('Нет свободных слотов! Нажми «+» или усилитель');
     return false;
   }
-  launchSingle(col, top.row);
+  launchSingle(col, row, path);
+  revealAccessibleMysteries(true);
   sfxLaunch();
   return true;
 }
 
-function launchSingle(col, row) {
+function launchSingle(col, row, pathCells) {
   const cn = queue[col][row];
   const si = firstFreeSlot();
   if (!cn || si < 0) return;
@@ -1366,21 +1452,29 @@ function launchSingle(col, row) {
   cn.mystery = false;
   cn.linkId = 0;
 
-  const from = cellCenter(col, row);
+  // Build smooth screen-space corridor waypoints (sideways/up through open white cells, then hop to slot!)
+  const waypoints = (pathCells && pathCells.length ? pathCells : [[col, row]]).map(([pc, pr]) => cellCenter(pc, pr));
+  const exitTop = waypoints[waypoints.length - 1];
+  if (pathCells && pathCells.length > 1) {
+    waypoints.push({ x: exitTop.x, y: layout.gridY - layout.tileSize * 0.28 });
+  }
+  const dur = Math.min(0.36, 0.20 + Math.max(0, waypoints.length - 1) * 0.032);
+
   slots[si] = {
     cannon: cn,
     recoil: 0,
     muzzleFlash: 0,
     cd: 0.04,
     orbSkip: 0,
-    arriving: 0.22,
+    arriving: dur,
+    arriveDur: dur,
+    waypoints,
     landBounce: 0,
-    fromX: from.x,
-    fromY: from.y,
+    fromX: waypoints[0].x,
+    fromY: waypoints[0].y,
     bob: Math.random() * Math.PI * 2,
     stuck: false,
   };
-  uncoverColumn(col);
   deadlockTimer = 0;
 }
 
@@ -1530,7 +1624,7 @@ function reconcileAmmo(colorUsed) {
             queue[c][r] = null;
             clearedCannons++;
             stars += 2;
-            uncoverColumn(c);
+            revealAccessibleMysteries(true);
           }
         }
       }
@@ -1718,6 +1812,14 @@ function step(dt) {
   if (!draggingOrbit && !zoomedOut) targetOrbitYaw *= Math.pow(0.05, dt);
   orbitYaw += (targetOrbitYaw - orbitYaw) * Math.min(1, dt * 10.0);
   if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
+  // Decay blocked-cannon wiggle feedback
+  for (let c = 0; c < qCols; c++) {
+    for (let r = 0; r < qRows; r++) {
+      const cn = queue[c][r];
+      if (cn && cn.shake > 0) cn.shake = Math.max(0, cn.shake - dt);
+    }
+  }
 
   // Smoothly slide forward any columns whose front pillar was just cleared!
   let anySlide = false;
@@ -2365,10 +2467,26 @@ function drawFiringSlots() {
     const to = slotScreenCenter(i);
     let drawX = to.x, drawY = to.y - layout.slotUnit * 0.25;
     if (s.arriving > 0) {
-      const p = 1 - s.arriving / 0.22;
-      const ease = 1 - Math.pow(1 - p, 3);
-      drawX = s.fromX + (to.x - s.fromX) * ease;
-      drawY = s.fromY + (drawY - s.fromY) * ease - Math.sin(p * Math.PI) * 40;
+      const dur = s.arriveDur || 0.22;
+      const p = 1 - s.arriving / dur;
+      const pts = s.waypoints && s.waypoints.length > 1 ? s.waypoints : null;
+      if (pts && p < 0.48) {
+        // Phase 1: zip briskly along the open corridor (sideways -> up through empty white tiles!)
+        const cp = p / 0.48;
+        const segTotal = pts.length - 1;
+        const segFloat = cp * segTotal;
+        const idx = Math.min(segTotal - 1, Math.floor(segFloat));
+        const frac = segFloat - idx;
+        drawX = pts[idx].x + (pts[idx + 1].x - pts[idx].x) * frac;
+        drawY = pts[idx].y + (pts[idx + 1].y - pts[idx].y) * frac;
+      } else {
+        // Phase 2: leap gracefully from corridor exit up into the 3D firing slot!
+        const startPt = pts ? pts[pts.length - 1] : { x: s.fromX, y: s.fromY };
+        const hp = pts ? (p - 0.48) / 0.52 : p;
+        const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, hp)), 3);
+        drawX = startPt.x + (to.x - startPt.x) * ease;
+        drawY = startPt.y + (drawY - startPt.y) * ease - Math.sin(hp * Math.PI) * 38;
+      }
     } else {
       drawY += Math.sin(s.bob) * (s.stuck ? 0.5 : 1.3);
     }
@@ -2564,34 +2682,39 @@ function drawQueueGrid() {
   }
 
   // Draw cannons, mystery '?', glassy ice cubes, and golden linked pairs
+  const accessible = computeAccessible();
   const drawnLinks = new Set();
   for (let r = 0; r < qRows; r++) {
     for (let c = 0; c < qCols; c++) {
       const cn = queue[c][r];
       if (!cn) continue;
-      const top = getTopCell(c);
-      const unlocked = top && top.row === r;
+      let unlocked = accessible[c][r];
+      if (!unlocked && cn.linkId) {
+        const partner = findLinkedPartner(c, r, cn.linkId);
+        if (partner && accessible[partner.col][partner.row]) unlocked = true;
+      }
       const p = cellCenter(c, r);
       const x = gridX + c * (tileSize + gap);
       const y = gridY + r * (tileSize + gap);
+      const wiggleX = cn.shake > 0 ? Math.sin(cn.shake * 55) * 4.5 : 0;
 
       if (cn.mystery) {
         const mg = ctx.createLinearGradient(0, y + 2, 0, y + tileSize - 2);
         mg.addColorStop(0, '#fffef9');
         mg.addColorStop(1, '#ebe7f7');
         ctx.fillStyle = mg;
-        drawRoundedRect(x + 2, y + 2, tileSize - 4, tileSize - 4, 5);
+        drawRoundedRect(x + 2 + wiggleX, y + 2, tileSize - 4, tileSize - 4, 5);
         ctx.fill();
-        drawOutlinedText('?', p.x, p.y + 1, Math.round(tileSize * 0.56), '#ffffff', '#2d2654', 4.4);
+        drawOutlinedText('?', p.x + wiggleX, p.y + 1, Math.round(tileSize * 0.56), '#ffffff', '#2d2654', 4.4);
       } else {
         const isReady = unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
-        const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c)) : 0;
-        const bobY = isReady ? -Math.sin(timeSec * 4.6 + c) * 1.1 : 0;
-        const yOff = (unlocked ? 1.5 : 2.2) + bobY;
+        const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c + r)) : 0;
+        const bobY = isReady ? -Math.sin(timeSec * 4.6 + c + r) * 1.1 : 0;
+        const yOff = (unlocked ? 1.4 : 2.3) + bobY;
 
         ctx.save();
-        if (!unlocked) ctx.globalAlpha = 0.95;
-        drawCannonMascot(p.x, p.y + yOff, tileSize * 0.92, cn.color, cn.ammo, {
+        if (!unlocked) ctx.globalAlpha = 0.80;
+        drawCannonMascot(p.x + wiggleX, p.y + yOff, tileSize * 0.92, cn.color, cn.ammo, {
           facingSlab: false,
           readyGlow,
         });
@@ -2818,13 +2941,13 @@ function onPointerDown(e) {
     }
   }
 
-  // 3. Bottom white queue grid
+  // 3. Bottom white queue grid (exact tapped cell — works with side & top open corridors!)
   const { gridX, gridY, tileSize, gap } = layout;
   if (px >= gridX - 4 && px <= gridX + layout.gridW + 4 && py >= gridY - 4 && py <= gridY + layout.gridH + 4) {
     const col = Math.floor((px - gridX) / (tileSize + gap));
     const row = Math.floor((py - gridY) / (tileSize + gap));
     if (col >= 0 && col < qCols && row >= 0 && row < qRows) {
-      tryLaunchFromQueue(col);
+      tryLaunchFromQueue(col, row);
       return;
     }
   }
