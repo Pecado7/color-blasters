@@ -459,31 +459,46 @@ function playTone(freq, dur, type = 'sine', vol = 0.065, slide = 0) {
   o.connect(g); g.connect(ac.destination);
   o.start(t); o.stop(t + dur);
 }
-function sfxLaunch() { playTone(350, 0.10, 'triangle', 0.10, 290); }
+function haptic(ms) {
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+}
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+function sfxLaunch() {
+  haptic(10);
+  playTone(340, 0.09, 'triangle', 0.095, 310);
+  playTone(680, 0.06, 'sine', 0.04, 180);
+}
 let lastHitSfx = 0;
 function sfxHit(combo = 0) {
-  if (timeSec - lastHitSfx < 0.042) return;
+  if (timeSec - lastHitSfx < 0.044) return;
   lastHitSfx = timeSec;
-  const f = 460 + Math.min(combo, 28) * 14 + Math.random() * 40;
-  playTone(f, 0.044, 'sine', 0.034, 90);
+  // Warm ASMR pentatonic marimba/bubble pop climbing smoothly!
+  const base = PENTA[combo % PENTA.length] * (combo >= 8 ? 1.12 : 1.0);
+  playTone(base, 0.055, 'sine', 0.038, 65);
+  playTone(base * 0.5, 0.04, 'triangle', 0.022, 30);
 }
-function sfxSlide() { playTone(260, 0.05, 'triangle', 0.025, 110); }
+function sfxSlide() { playTone(250, 0.055, 'triangle', 0.026, 120); }
 function sfxDone() {
-  playTone(523, 0.11, 'triangle', 0.085, 0);
-  setTimeout(() => playTone(659, 0.13, 'triangle', 0.085, 0), 50);
+  haptic(18);
+  playTone(587.33, 0.11, 'triangle', 0.085, 0);
+  setTimeout(() => playTone(783.99, 0.13, 'triangle', 0.085, 0), 48);
+  setTimeout(() => playTone(1046.5, 0.15, 'sine', 0.07, 0), 96);
 }
-function sfxIce() { playTone(1250, 0.10, 'sine', 0.07, -520); }
+function sfxIce() { haptic(14); playTone(1320, 0.11, 'sine', 0.07, -560); }
 function sfxBooster() {
-  playTone(300, 0.15, 'triangle', 0.07, 620);
-  setTimeout(() => playTone(740, 0.16, 'triangle', 0.08, 220), 65);
+  haptic(22);
+  playTone(310, 0.15, 'triangle', 0.075, 620);
+  setTimeout(() => playTone(740, 0.16, 'triangle', 0.085, 240), 65);
 }
 function sfxWin() {
-  [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => playTone(f, 0.25, 'triangle', 0.09), i * 85));
+  haptic([20, 35, 25, 35, 45]);
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => setTimeout(() => playTone(f, 0.26, 'triangle', 0.09), i * 82));
 }
 function sfxLose() {
-  [330, 294, 247, 196].forEach((f, i) => setTimeout(() => playTone(f, 0.22, 'sawtooth', 0.055), i * 105));
+  haptic([30, 40, 40]);
+  [330, 294, 247, 196].forEach((f, i) => setTimeout(() => playTone(f, 0.22, 'sawtooth', 0.05), i * 105));
 }
-function sfxError() { playTone(165, 0.09, 'square', 0.045, -40); }
+function sfxError() { haptic(12); playTone(165, 0.085, 'triangle', 0.055, -45); }
 
 // ============================================================
 // GAME STATE (Shifting Pillar Columns — Exact Original Mechanic!)
@@ -517,8 +532,10 @@ let clearedCannons = 0;
 let boosters = { slot: 1, smash: 2, fan: 2 };
 let bullets = [];
 let particles = [];
+let debris3D = []; // true 3D tumbling WebGL voxel shards!
 let splashes = [];
-let drips = []; // juicy glossy paint drips running down the carved voxel wall!
+let drips = [];
+let flyingStars = []; // golden stars zipping up to the top-left star pill!
 let confetti = [];
 
 let status = 'play';
@@ -615,11 +632,116 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 let gl = null;
 let glProg = null;
+let glToyProg = null;
 let glVbo = null;
 let glShadowVbo = null;
 let glShadowProg = null;
 let glVertCount = 0;
+let TOY_MESH = null;
 let meshBuf = new Float32Array(120000 * 12); // reusable zero-GC buffer!
+
+function makeModelMat(tx, ty, tz, rotY, sx, sy, sz, rotX = 0, rotZ = 0) {
+  const cy = Math.cos(rotY), syr = Math.sin(rotY);
+  const cx = Math.cos(rotX), sxr = Math.sin(rotX);
+  const cz = Math.cos(rotZ), szr = Math.sin(rotZ);
+  // R = Ry * Rx * Rz, scaled by (sx, sy, sz)
+  const r00 = cy * cz + syr * sxr * szr;
+  const r10 = cx * szr;
+  const r20 = -syr * cz + cy * sxr * szr;
+  const r01 = -cy * szr + syr * sxr * cz;
+  const r11 = cx * cz;
+  const r21 = syr * szr + cy * sxr * cz;
+  const r02 = syr * cx;
+  const r12 = -sxr;
+  const r22 = cy * cx;
+  return new Float32Array([
+    r00 * sx, r10 * sx, r20 * sx, 0,
+    r01 * sy, r11 * sy, r21 * sy, 0,
+    r02 * sz, r12 * sz, r22 * sz, 0,
+    tx, ty, tz, 1,
+  ]);
+}
+
+function createToyMesh(verts) {
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+  return { buf, count: verts.length / 6 };
+}
+
+// Procedural smooth 3D rounded cube (superellipsoid) & sphere & cylinder for real 3D vinyl cannons!
+function buildSuperEllipsoid(exp = 0.56, segU = 14, segV = 10) {
+  const spow = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  const pt = (u, v) => {
+    const phi = (v - 0.5) * Math.PI;
+    const th = u * Math.PI * 2;
+    const cp = Math.cos(phi), sp = Math.sin(phi);
+    const ct = Math.cos(th), st = Math.sin(th);
+    const x = spow(cp, exp) * spow(ct, exp);
+    const y = spow(sp, exp);
+    const z = spow(cp, exp) * spow(st, exp);
+    // Analytic surface normal for superellipsoid
+    let nx = spow(cp, 2 - exp) * spow(ct, 2 - exp);
+    let ny = spow(sp, 2 - exp);
+    let nz = spow(cp, 2 - exp) * spow(st, 2 - exp);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    return [x, y, z, nx / l, ny / l, nz / l];
+  };
+  const out = [];
+  for (let iv = 0; iv < segV; iv++) {
+    const v0 = iv / segV, v1 = (iv + 1) / segV;
+    for (let iu = 0; iu < segU; iu++) {
+      const u0 = iu / segU, u1 = (iu + 1) / segU;
+      const a = pt(u0, v0), b = pt(u1, v0), c = pt(u1, v1), d = pt(u0, v1);
+      // Outward CCW winding
+      out.push(...a, ...c, ...b, ...a, ...d, ...c);
+    }
+  }
+  return createToyMesh(out);
+}
+
+function buildCylinderZ(segs = 14) {
+  const out = [];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const x0 = Math.cos(a0), y0 = Math.sin(a0);
+    const x1 = Math.cos(a1), y1 = Math.sin(a1);
+    // Side wall from z=0 to z=-1
+    out.push(
+      x0, y0, 0,  x0, y0, 0,
+      x0, y0, -1, x0, y0, 0,
+      x1, y1, -1, x1, y1, 0,
+      x0, y0, 0,  x0, y0, 0,
+      x1, y1, -1, x1, y1, 0,
+      x1, y1, 0,  x1, y1, 0
+    );
+    // Front bevel lip cap at z=-1
+    out.push(
+      0, 0, -1,   0, 0, -1,
+      x1, y1, -1, 0, 0, -1,
+      x0, y0, -1, 0, 0, -1
+    );
+  }
+  return createToyMesh(out);
+}
+
+function buildUnitCube() {
+  const faces = [
+    [[0,0,1],[1,0,1],[1,1,1],[0,1,1],[0,0,1]],
+    [[1,0,0],[0,0,0],[0,1,0],[1,1,0],[0,0,-1]],
+    [[0,1,1],[1,1,1],[1,1,0],[0,1,0],[0,1,0]],
+    [[0,0,0],[1,0,0],[1,0,1],[0,0,1],[0,-1,0]],
+    [[1,0,1],[1,0,0],[1,1,0],[1,1,1],[1,0,0]],
+    [[0,0,0],[0,0,1],[0,1,1],[0,1,0],[-1,0,0]],
+  ];
+  const out = [];
+  for (const [a, b, c, d, n] of faces) {
+    const p = (v) => [v[0] - 0.5, v[1] - 0.5, v[2] - 0.5, n[0], n[1], n[2]];
+    out.push(...p(a), ...p(b), ...p(c), ...p(a), ...p(c), ...p(d));
+  }
+  return createToyMesh(out);
+}
 
 function initGL() {
   if (!glCanvas) return;
@@ -648,9 +770,10 @@ function initGL() {
     }
   `;
 
-  // Unity-grade glossy beveled toy-plastic shader!
+  // Unity URP-grade glossy beveled plastic voxel shader with Blinn-Phong specular!
   const fsrc = `
     precision mediump float;
+    uniform vec3 uCamPos;
     varying vec3 vNormal;
     varying vec3 vColor;
     varying vec2 vUV;
@@ -658,39 +781,35 @@ function initGL() {
     varying vec3 vPos;
     void main() {
       vec3 N = normalize(vNormal);
-      // Clean bright studio 3-point lighting matching original Unity scene:
-      // Top (+Y) brightest, Front-Right (+Z) crisp vivid, Front-Left (-X) cool rich shadow
+      vec3 L = normalize(vec3(0.28, 0.88, 0.38));
+      vec3 V = normalize(uCamPos - vPos);
+      vec3 H = normalize(L + V);
+
+      // Crisp 3-face Unity toy studio lighting: bright luminous top, vivid front, deep cool left
       float topW = max(N.y, 0.0);
       float frontW = max(N.z, 0.0);
       float leftW = max(-N.x, 0.0);
       float rightW = max(N.x, 0.0);
       float backW = max(-N.z, 0.0);
+      float shade = topW * 1.12 + frontW * 0.94 + leftW * 0.67 + rightW * 0.86 + backW * 0.66;
 
-      float shade = topW * 1.07 + frontW * 0.94 + leftW * 0.72 + rightW * 0.86 + backW * 0.68;
-
-      // Crisp procedural 3D micro-bevel on EVERY 1x1 voxel face!
+      // Crisp procedural 3D micro-bevel on every 1x1 voxel face
       float ex = min(vUV.x, 1.0 - vUV.x);
       float ey = min(vUV.y, 1.0 - vUV.y);
       float edge = min(ex, ey);
-      // Subtle crisp dark plastic seam at outer 5% edge
-      float seam = mix(0.84, 1.0, smoothstep(0.0, 0.075, edge));
-
-      // Glossy top-left chamfer catchlight along upper/inner rim
-      float bevelHi = smoothstep(0.16, 0.055, min(1.0 - vUV.y, vUV.x)) * smoothstep(0.0, 0.055, edge);
-      // Soft pillow specular sheen across cube face
+      float seam = mix(0.82, 1.0, smoothstep(0.0, 0.085, edge));
+      float bevelHi = smoothstep(0.18, 0.06, min(1.0 - vUV.y, vUV.x)) * smoothstep(0.0, 0.06, edge);
       float pillow = max(0.0, 1.0 - length(vUV - vec2(0.42, 0.60)) * 0.92);
+      float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.16;
 
-      // Cool indigo tint in shadows (never muddy brown/gray!)
-      vec3 coolShadow = vec3(0.18, 0.16, 0.44);
-      vec3 baseCol = mix(coolShadow, vColor, mix(0.76, 1.0, clamp(shade, 0.0, 1.0)));
+      // Lush cool royal-indigo shadow tint (never muddy gray/brown)
+      vec3 coolShadow = vec3(0.20, 0.16, 0.48);
+      vec3 baseCol = mix(coolShadow, vColor, mix(0.74, 1.0, clamp(shade, 0.0, 1.0)));
 
-      // Combine lighting + AO + bevel gloss
-      float aoFactor = mix(0.68, 1.0, vAO);
+      float aoFactor = mix(0.65, 1.0, vAO);
       vec3 col = baseCol * shade * seam * aoFactor;
-      col += vec3(1.0, 0.99, 0.97) * (bevelHi * 0.10 + pillow * 0.045 * (0.5 + topW * 0.5));
-
-      // Subtle vertical height lift (makes tall striped walls look luminous near top!)
-      col *= (0.94 + clamp(vPos.y / 16.0, 0.0, 1.0) * 0.08);
+      col += vec3(1.0, 0.99, 0.96) * (bevelHi * 0.11 + pillow * 0.045 * (0.45 + topW * 0.55) + spec);
+      col *= (0.93 + clamp(vPos.y / 16.0, 0.0, 1.0) * 0.09);
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -714,6 +833,60 @@ function initGL() {
   glProg.aUV     = gl.getAttribLocation(glProg, 'aUV');
   glProg.aAO     = gl.getAttribLocation(glProg, 'aAO');
   glProg.uMVP    = gl.getUniformLocation(glProg, 'uMVP');
+  glProg.uCamPos = gl.getUniformLocation(glProg, 'uCamPos');
+
+  // Smooth glossy 3D Vinyl Toy Shader (for real 3D cannons, 3D glowing orbs & 3D tumbling debris!)
+  const tvsrc = `
+    attribute vec3 aPos;
+    attribute vec3 aNormal;
+    uniform mat4 uMVP;
+    uniform mat4 uModel;
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWPos = wp.xyz;
+      vWNorm = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+      gl_Position = uMVP * wp;
+    }
+  `;
+  const tfsrc = `
+    precision mediump float;
+    uniform vec3 uColor;
+    uniform vec3 uCamPos;
+    uniform float uGloss;
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+    void main() {
+      vec3 N = normalize(vWNorm);
+      vec3 L = normalize(vec3(0.30, 0.88, 0.45));
+      vec3 V = normalize(uCamPos - vWPos);
+      vec3 H = normalize(L + V);
+
+      float diff = max(dot(N, L), 0.0);
+      float hemi = N.y * 0.5 + 0.5;
+      float spec = pow(max(dot(N, H), 0.0), 26.0) * 0.48 * uGloss;
+      float rim  = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.28 * uGloss;
+
+      vec3 coolShadow = vec3(0.18, 0.14, 0.46);
+      vec3 base = mix(coolShadow, uColor, 0.50 + 0.50 * (diff * 0.65 + hemi * 0.35));
+      vec3 col = base * (0.76 + diff * 0.34 + hemi * 0.16);
+      col += vec3(1.0, 0.99, 0.96) * spec;
+      col += mix(uColor, vec3(1.0), 0.68) * rim;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+  glToyProg = gl.createProgram();
+  gl.attachShader(glToyProg, compile(gl.VERTEX_SHADER, tvsrc));
+  gl.attachShader(glToyProg, compile(gl.FRAGMENT_SHADER, tfsrc));
+  gl.linkProgram(glToyProg);
+  glToyProg.aPos    = gl.getAttribLocation(glToyProg, 'aPos');
+  glToyProg.aNormal = gl.getAttribLocation(glToyProg, 'aNormal');
+  glToyProg.uMVP    = gl.getUniformLocation(glToyProg, 'uMVP');
+  glToyProg.uModel  = gl.getUniformLocation(glToyProg, 'uModel');
+  glToyProg.uColor  = gl.getUniformLocation(glToyProg, 'uColor');
+  glToyProg.uCamPos = gl.getUniformLocation(glToyProg, 'uCamPos');
+  glToyProg.uGloss  = gl.getUniformLocation(glToyProg, 'uGloss');
 
   // Soft ground shadow shader
   const svsrc = `
@@ -746,6 +919,14 @@ function initGL() {
 
   glVbo = gl.createBuffer();
   glShadowVbo = gl.createBuffer();
+
+  // Build reusable 3D toy meshes once!
+  TOY_MESH = {
+    body:   buildSuperEllipsoid(0.56, 14, 10),
+    sphere: buildSuperEllipsoid(1.0,  12, 8),
+    barrel: buildCylinderZ(14),
+    cube:   buildUnitCube(),
+  };
 
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.CULL_FACE);
@@ -947,6 +1128,67 @@ function buildVoxelMesh() {
   meshDirty = false;
 }
 
+function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
+  gl.uniformMatrix4fv(glToyProg.uModel, false, modelMat);
+  gl.uniform3f(glToyProg.uColor, rgb[0], rgb[1], rgb[2]);
+  gl.uniform1f(glToyProg.uGloss, gloss);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+  gl.enableVertexAttribArray(glToyProg.aPos);
+  gl.vertexAttribPointer(glToyProg.aPos, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(glToyProg.aNormal);
+  gl.vertexAttribPointer(glToyProg.aNormal, 3, gl.FLOAT, false, 24, 12);
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+
+// Render a true 3D glossy vinyl cannon character standing on its 3D perspective floor pad!
+function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, scaleMul = 1.0) {
+  const rgb = COL_RGB01[colorIdx];
+  const darkRgb = [rgb[0] * 0.72, rgb[1] * 0.72, rgb[2] * 0.74];
+  const boreRgb = [0.11, 0.06, 0.22];
+
+  const baseS = (W * 0.82) / (MAX_SLOTS - 1) * 0.34 * scaleMul;
+  const bounce = Math.sin(landBounce * Math.PI);
+  const sqX = 1.0 + recoil * 0.08 + bounce * 0.16;
+  const sqY = 1.0 - recoil * 0.07 - bounce * 0.14;
+  const sqZ = 1.0 - recoil * 0.09 + bounce * 0.12;
+
+  // Recoil slides slightly backward along its facing vector
+  const rx = wx + Math.sin(aimYaw) * recoil * 0.45;
+  const rz = wz + Math.cos(aimYaw) * recoil * 0.45;
+  const ry = wy + baseS * 1.15 + Math.sin(bob) * 0.08;
+
+  const cosA = Math.cos(aimYaw), sinA = Math.sin(aimYaw);
+  const toW = (lx, ly, lz) => [
+    rx + (lx * cosA + lz * sinA) * baseS,
+    ry + ly * baseS,
+    rz + (-lx * sinA + lz * cosA) * baseS,
+  ];
+
+  // 1. Plump 3D rounded cube torso
+  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.15 * sqX, baseS * 1.02 * sqY, baseS * 1.12 * sqZ), rgb, 1.0);
+
+  // 2. 4 cute 3D stubby paws underneath
+  const pawCoords = [[-0.68, -0.92, -0.58], [0.68, -0.92, -0.58], [-0.68, -0.92, 0.58], [0.68, -0.92, 0.58]];
+  for (const [lx, ly, lz] of pawCoords) {
+    const [px, py, pz] = toW(lx, ly, lz);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.34, baseS * 0.28, baseS * 0.34), darkRgb, 0.85);
+  }
+
+  // 3. 2 cute 3D rounded vinyl ears on upper back corners
+  const earCoords = [[-0.68, 1.02, 0.24], [0.68, 1.02, 0.24]];
+  for (const [lx, ly, lz] of earCoords) {
+    const [ex, ey, ez] = toW(lx, ly, lz);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.34, baseS * 0.46, baseS * 0.32), rgb, 1.0);
+  }
+
+  // 4. Protruding 3D cylindrical cannon snout pointing straight toward the voxel wall (-Z local)
+  const [bx, by, bz] = toW(0, 0.08, -0.82);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, 1.05);
+  // Dark recessed barrel bore
+  const [mx, my, mz] = toW(0, 0.08, -1.68);
+  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.36, baseS * 0.36, baseS * 0.14), boreRgb, 0.1);
+}
+
 function renderGL() {
   if (!gl) return;
   if (meshDirty) buildVoxelMesh();
@@ -974,6 +1216,7 @@ function renderGL() {
   if (glVertCount > 0) {
     gl.useProgram(glProg);
     gl.uniformMatrix4fv(glProg.uMVP, false, mvpMatrix);
+    gl.uniform3f(glProg.uCamPos, camEye[0], camEye[1], camEye[2]);
     gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
     const stride = 48;
     gl.enableVertexAttribArray(glProg.aPos);
@@ -987,6 +1230,38 @@ function renderGL() {
     gl.enableVertexAttribArray(glProg.aAO);
     gl.vertexAttribPointer(glProg.aAO, 1, gl.FLOAT, false, stride, 44);
     gl.drawArrays(gl.TRIANGLES, 0, glVertCount);
+  }
+
+  // 3. Real 3D Glossy Vinyl Cannons, 3D Glowing Bullet Orbs & 3D Tumbling Voxel Shards!
+  if (glToyProg && TOY_MESH) {
+    gl.useProgram(glToyProg);
+    gl.uniformMatrix4fv(glToyProg.uMVP, false, mvpMatrix);
+    gl.uniform3f(glToyProg.uCamPos, camEye[0], camEye[1], camEye[2]);
+
+    // 3a. Active 3D cannons standing on the diagonal perspective pads
+    for (let i = 0; i < maxSlots; i++) {
+      const s = slots[i];
+      if (!s || s.arriving > 0) continue;
+      const wp = slotWorldPos(i);
+      draw3DCannon(wp.x, 0.05, wp.z, s.aimYaw || 0, s.cannon.color, s.recoil, s.landBounce, s.bob, 1.0);
+    }
+
+    // 3b. True 3D glossy spherical bullet orbs flying into the voxel wall!
+    for (const b of bullets) {
+      const t = Math.min(1, b.t);
+      const wx = b.fx + (b.tx - b.fx) * t;
+      const wy = b.fy + (b.ty - b.fy) * t + Math.sin(t * Math.PI) * 1.45;
+      const wz = b.fz + (b.tz - b.fz) * t;
+      const rgb = COL_RGB01[b.color];
+      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, 0, 0.44, 0.44, 0.44), rgb, 1.35);
+    }
+
+    // 3c. True 3D tumbling voxel debris cubes bursting off the wall!
+    for (const d of debris3D) {
+      const s = Math.max(0.15, (d.life / d.maxLife) * d.size);
+      const rgb = COL_RGB01[d.color];
+      drawToyPart(TOY_MESH.cube, makeModelMat(d.x, d.y, d.z, d.ry, s, s, s, d.rx, d.rz), rgb, 0.9);
+    }
   }
 }
 
@@ -1232,8 +1507,10 @@ function buildLevel(lvl) {
   boosters = { slot: 1, smash: 2, fan: 2 };
   bullets = [];
   particles = [];
+  debris3D = [];
   splashes = [];
   drips = [];
+  flyingStars = [];
   confetti = [];
   status = 'play';
   deadlockTimer = 0;
@@ -1464,6 +1741,8 @@ function launchSingle(col, row, pathCells) {
     cannon: cn,
     recoil: 0,
     muzzleFlash: 0,
+    aimYaw: 0,
+    targetAimYaw: 0,
     cd: 0.04,
     orbSkip: 0,
     arriving: dur,
@@ -1716,11 +1995,40 @@ function spawnVictoryConfetti() {
   }
 }
 
+function spawn3DDebris(wx, wy, wz, color, count = 2) {
+  if (debris3D.length > 90) return;
+  for (let i = 0; i < count; i++) {
+    debris3D.push({
+      x: wx + (Math.random() - 0.5) * 0.6,
+      y: wy + (Math.random() - 0.5) * 0.4,
+      z: wz + 0.25,
+      vx: (Math.random() - 0.5) * 8.5,
+      vy: 3.5 + Math.random() * 6.5,
+      vz: 2.5 + Math.random() * 6.5,
+      rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
+      vrx: (Math.random() - 0.5) * 12, vry: (Math.random() - 0.5) * 12, vrz: (Math.random() - 0.5) * 12,
+      size: 0.45 + Math.random() * 0.35,
+      color,
+      life: 0.42 + Math.random() * 0.26,
+      maxLife: 0.68,
+    });
+  }
+}
+
 function finishSlot(i) {
   const s = slots[i];
   if (!s) return;
   const p = slotScreenCenter(i);
   spawnSparkles(p.x, p.y - 6, COL[s.cannon.color], 16);
+  // Launch 2 golden stars zipping up to the top-left star pill!
+  for (let k = 0; k < 2; k++) {
+    flyingStars.push({
+      sx: p.x + (k - 0.5) * 14,
+      sy: p.y - 10,
+      t: -k * 0.14,
+      dur: 0.52,
+    });
+  }
   slots[i] = null;
   clearedCannons++;
   stars += 2; // Exact original formula: 2 stars per cleared cannon (28/64 -> 56, 33/64 -> 66!)
@@ -1777,7 +2085,28 @@ function triggerLose() {
   );
 }
 
-function openLevelPicker() {
+function openMenu() {
+  const actEl = document.getElementById('ovActions');
+  actEl.innerHTML = '';
+
+  const btnSnd = document.createElement('button');
+  btnSnd.className = 'act-chip' + (soundOn ? '' : ' off');
+  btnSnd.textContent = soundOn ? '🔊 Звук: ВКЛ' : '🔇 Звук: ВЫКЛ';
+  btnSnd.addEventListener('click', () => {
+    soundOn = !soundOn;
+    try { localStorage.setItem('cbv_sound', soundOn ? '1' : '0'); } catch (e) {}
+    btnSnd.className = 'act-chip' + (soundOn ? '' : ' off');
+    btnSnd.textContent = soundOn ? '🔊 Звук: ВКЛ' : '🔇 Звук: ВЫКЛ';
+  });
+
+  const btnRes = document.createElement('button');
+  btnRes.className = 'act-chip';
+  btnRes.textContent = '↻ Заново';
+  btnRes.addEventListener('click', () => { ensureAudio(); buildLevel(level); });
+
+  actEl.appendChild(btnSnd);
+  actEl.appendChild(btnRes);
+
   const gridEl = document.getElementById('ovGrid');
   gridEl.innerHTML = '';
   const totalShow = Math.max(ARTS.length, maxUnlocked);
@@ -1795,10 +2124,11 @@ function openLevelPicker() {
     gridEl.appendChild(btn);
   }
   showOverlay(
-    'Выбор уровня',
-    'Все 12 3D-фигур и бесконечные узоры открыты сразу — без рекламы!',
+    `Уровень ${level} · ${currentArtName}`,
+    'Выбери любую 3D-фигуру или переиграй текущий уровень — без рекламы!',
     [{ label: 'Продолжить', cls: 'gray', onClick: hideOverlay }],
     '🎨',
+    true,
     true
   );
 }
@@ -1861,6 +2191,17 @@ function step(dt) {
 
       const tgtCol = findBestTarget(s.cannon.color, i);
       s.stuck = tgtCol < 0;
+      const slotW = slotWorldPos(i);
+      if (tgtCol >= 0) {
+        const tgtWx = tgtCol - W * 0.5 + 0.5;
+        const tgtWz = D * 0.5;
+        // Smoothly rotate 3D cannon barrel toward the exact targeted column!
+        s.targetAimYaw = Math.max(-0.85, Math.min(0.85, Math.atan2(slotW.x - tgtWx, slotW.z - tgtWz)));
+      } else {
+        s.targetAimYaw = 0;
+      }
+      s.aimYaw = (s.aimYaw || 0) + ((s.targetAimYaw || 0) - (s.aimYaw || 0)) * Math.min(1, dt * 14);
+
       if (tgtCol >= 0) {
         anyCanFire = true;
         s.cd -= dt;
@@ -1877,14 +2218,14 @@ function step(dt) {
           s.cannon.ammo--;
           if (hit.slid) sfxSlide();
 
-          // Emit 1 crisp glossy glowing orb every 2 voxels so the stream is clean & dotted (4-5 orbs in air!)
+          // Emit 1 crisp 3D glossy orb every 2 voxels so the stream is clean & dotted (4-5 orbs in air!)
           s.orbSkip = (s.orbSkip + 1) % 2;
           if (s.orbSkip === 0 || s.cannon.ammo === 0 || hit.slid) {
-            const from3D = slotWorldPos(i);
+            const yaw = s.aimYaw || 0;
             bullets.push({
-              fx: from3D.x - 0.25,
-              fy: 1.55,
-              fz: from3D.z - 0.55,
+              fx: slotW.x - Math.sin(yaw) * 1.4,
+              fy: 1.45,
+              fz: slotW.z - Math.cos(yaw) * 1.4,
               tx: hit.wx,
               ty: hit.wy,
               tz: hit.wz,
@@ -1923,7 +2264,36 @@ function step(dt) {
       sfxHit(hitCombo);
       const pt = project3D(b.tx, b.ty, b.tz);
       spawnLiquidSplash(pt.x, pt.y, b.color, 3);
+      spawn3DDebris(b.tx, b.ty, b.tz, b.color, 2);
       bullets.splice(i, 1);
+    }
+  }
+
+  // 3D tumbling voxel debris physics
+  for (let i = debris3D.length - 1; i >= 0; i--) {
+    const d = debris3D[i];
+    d.life -= dt;
+    if (d.life <= 0) { debris3D.splice(i, 1); continue; }
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.z += d.vz * dt;
+    d.vy -= 26 * dt;
+    d.rx += d.vrx * dt;
+    d.ry += d.vry * dt;
+    d.rz += d.vrz * dt;
+  }
+
+  // Floating golden stars zipping to top-left pill
+  for (let i = flyingStars.length - 1; i >= 0; i--) {
+    const fs = flyingStars[i];
+    fs.t += dt / fs.dur;
+    if (fs.t >= 1) {
+      flyingStars.splice(i, 1);
+      const pill = document.getElementById('pillStars');
+      if (pill) {
+        pill.classList.add('bump');
+        setTimeout(() => pill.classList.remove('bump'), 150);
+      }
     }
   }
 
@@ -2094,29 +2464,27 @@ function computeLayout() {
   const probeW = Math.max(10, probe.allMaxX - probe.allMinX);
   const probeH = Math.max(10, probe.allMaxY - probe.allMinY);
 
-  // Monumental target framing matching Play Store screenshots (bold & huge by default, tidy when zoomed out!)
-  const topMargin = 20 + zoomLerp * 46;
-  const botLimit = gridY - 34;
+  // Monumental Play Store framing: huge close-up towering high near top edge on tall phones!
+  const topMargin = (aspect < 0.65 ? -8 : 10) + zoomLerp * 62;
+  const botLimit = gridY - 26;
   const availH = Math.max(180, botLimit - topMargin);
-  const targetW = cw * ((aspect < 0.65 ? 1.03 : 0.90) - zoomLerp * 0.22);
-  const targetH = availH * (0.94 - zoomLerp * 0.14);
+  const targetW = cw * ((aspect < 0.65 ? 1.16 : 0.94) - zoomLerp * 0.30);
+  const targetH = availH * (0.98 - zoomLerp * 0.18);
 
   let dist = d0 * Math.max(probeW / targetW, probeH / targetH);
 
-  // Step 2: Center horizontally & vertically in the exact play region above the grid + right-aligned boosters!
+  // Step 2: Anchor monument boldly high & keep all 7 3D floor slots strictly inside margins!
   let res = makeMvp(dist, tx, ty, tz);
-  for (let iter = 0; iter < 5; iter++) {
+  for (let iter = 0; iter < 6; iter++) {
     const b = measureBounds(res.m);
     const curMidX = (b.allMinX + b.allMaxX) * 0.5;
     const curMidY = (b.allMinY + b.allMaxY) * 0.5;
     const wantMidX = cw * 0.5;
-    const wantMidY = (topMargin + botLimit) * 0.5;
+    const wantMidY = topMargin + availH * (0.47 + zoomLerp * 0.04);
 
     const worldPerPxX = (2 * dist * tanHalfX) / cw;
     const worldPerPxY = (2 * dist * tanHalfY) / ch;
 
-    // Horizontal pan along camera-right axis (+cos(yaw) in X, +sin(yaw) in Z)
-    // Strictly keep all 7 slots >= 30px inside screen edges!
     let errX = curMidX - wantMidX;
     if (b.slMaxX > cw - 30) errX = (b.slMaxX - (cw - 30)) * 1.15;
     else if (b.slMinX < 30) errX = -(30 - b.slMinX) * 1.15;
@@ -2124,7 +2492,6 @@ function computeLayout() {
     tx += errX * worldPerPxX * Math.cos(yaw) * 0.85;
     tz += errX * worldPerPxX * Math.sin(yaw) * 0.85;
 
-    // Vertical positioning: check exact slot clearance above grid & boosters
     let worstOverY = 0;
     for (let i = 0; i < MAX_SLOTS; i++) {
       const wp = slotWorldPos(i);
@@ -2136,10 +2503,10 @@ function computeLayout() {
 
     if (worstOverY > 2) {
       ty -= worstOverY * worldPerPxY * 0.95;
-      if (b.sMinY < topMargin - 12) dist *= 1.04;
+      if (b.sMinY < topMargin - 16) dist *= 1.04;
     } else {
       const errY = curMidY - wantMidY;
-      ty -= errY * worldPerPxY * 0.65;
+      ty -= errY * worldPerPxY * 0.72;
     }
 
     if (b.slMaxX - b.slMinX > cw - 52) dist *= 1.05;
@@ -2460,18 +2827,22 @@ function drawFiringSlots() {
     ctx.restore();
   }
 
-  // 2. Active cannons back-to-front (right-to-left)
+  // 2. Active cannons:
+  //    - When arriving from the grid along corridor: draw sleek 2D animated sprite zipping into slot
+  //    - Once landed on the 3D floor pad: real 3D WebGL cannon is rendered in renderGL(),
+  //      and here we overlay crisp razor-sharp ammo numbers + muzzle flash + waiting dot!
   for (let i = maxSlots - 1; i >= 0; i--) {
     const s = slots[i];
     if (!s) continue;
+    const wp = slotWorldPos(i);
     const to = slotScreenCenter(i);
-    let drawX = to.x, drawY = to.y - layout.slotUnit * 0.25;
+
     if (s.arriving > 0) {
       const dur = s.arriveDur || 0.22;
       const p = 1 - s.arriving / dur;
       const pts = s.waypoints && s.waypoints.length > 1 ? s.waypoints : null;
+      let drawX = to.x, drawY = to.y - layout.slotUnit * 0.25;
       if (pts && p < 0.48) {
-        // Phase 1: zip briskly along the open corridor (sideways -> up through empty white tiles!)
         const cp = p / 0.48;
         const segTotal = pts.length - 1;
         const segFloat = cp * segTotal;
@@ -2480,35 +2851,60 @@ function drawFiringSlots() {
         drawX = pts[idx].x + (pts[idx + 1].x - pts[idx].x) * frac;
         drawY = pts[idx].y + (pts[idx + 1].y - pts[idx].y) * frac;
       } else {
-        // Phase 2: leap gracefully from corridor exit up into the 3D firing slot!
         const startPt = pts ? pts[pts.length - 1] : { x: s.fromX, y: s.fromY };
         const hp = pts ? (p - 0.48) / 0.52 : p;
         const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, hp)), 3);
         drawX = startPt.x + (to.x - startPt.x) * ease;
         drawY = startPt.y + (drawY - startPt.y) * ease - Math.sin(hp * Math.PI) * 38;
       }
+      drawCannonMascot(drawX, drawY, layout.slotUnit * 1.08, s.cannon.color, s.cannon.ammo, {
+        facingSlab: p >= 0.45,
+        recoil: 0,
+        muzzleFlash: 0,
+        landBounce: 0,
+      });
+    } else if (!gl) {
+      // Fallback 2D cannon only if WebGL is unavailable
+      drawCannonMascot(to.x, to.y - layout.slotUnit * 0.25 + Math.sin(s.bob) * 1.2, layout.slotUnit * 1.12, s.cannon.color, s.cannon.ammo, {
+        facingSlab: true,
+        recoil: s.recoil,
+        muzzleFlash: s.muzzleFlash,
+        landBounce: s.landBounce,
+      });
     } else {
-      drawY += Math.sin(s.bob) * (s.stuck ? 0.5 : 1.3);
-    }
+      // Crisp muzzle flash + razor-sharp Play Store ammo number directly over the real 3D WebGL cannon!
+      if (s.muzzleFlash > 0.1) {
+        const yaw = s.aimYaw || 0;
+        const mf = project3D(wp.x - Math.sin(yaw) * 1.45, 1.45, wp.z - Math.cos(yaw) * 1.45);
+        ctx.save();
+        ctx.globalAlpha = s.muzzleFlash * 0.85;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(mf.x, mf.y, 4.8 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
-    drawCannonMascot(drawX, drawY, layout.slotUnit * 1.12, s.cannon.color, s.cannon.ammo, {
-      facingSlab: true,
-      recoil: s.recoil,
-      muzzleFlash: s.muzzleFlash,
-      landBounce: s.landBounce,
-    });
+      if (s.cannon.ammo > 0) {
+        const numPt = project3D(wp.x, 0.55, wp.z + 1.15);
+        const txt = String(s.cannon.ammo);
+        const fs = Math.round(Math.max(11, Math.min(16, layout.slotUnit * (txt.length >= 3 ? 0.36 : 0.40))));
+        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#22174a', 4.6);
+      }
 
-    if (s.stuck && s.arriving <= 0) {
-      const pulse = 0.72 + Math.sin(timeSec * 6 + i) * 0.28;
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = '#ffd93b';
-      ctx.strokeStyle = '#291e5e';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(drawX + layout.slotUnit * 0.34, drawY - layout.slotUnit * 0.32, 4.2, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
+      if (s.stuck) {
+        const topPt = project3D(wp.x + 0.9, 2.2, wp.z);
+        const pulse = 0.72 + Math.sin(timeSec * 6 + i) * 0.28;
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#ffd93b';
+        ctx.strokeStyle = '#291e5e';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(topPt.x, topPt.y, 4.0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 }
@@ -2699,52 +3095,53 @@ function drawQueueGrid() {
       const wiggleX = cn.shake > 0 ? Math.sin(cn.shake * 55) * 4.5 : 0;
 
       if (cn.mystery) {
-        const mg = ctx.createLinearGradient(0, y + 2, 0, y + tileSize - 2);
-        mg.addColorStop(0, '#fffef9');
-        mg.addColorStop(1, '#ebe7f7');
-        ctx.fillStyle = mg;
-        drawRoundedRect(x + 2 + wiggleX, y + 2, tileSize - 4, tileSize - 4, 5);
-        ctx.fill();
-        drawOutlinedText('?', p.x + wiggleX, p.y + 1, Math.round(tileSize * 0.56), '#ffffff', '#2d2654', 4.4);
+        // Cute pale-ivory 3D cannon silhouette + bold Play Store '?' (1:1 original!)
+        drawCannonMascot(p.x + wiggleX, p.y + 1.8, tileSize * 0.92, IDX.W, null, { facingSlab: false });
+        drawOutlinedText('?', p.x + wiggleX, p.y + 1.5, Math.round(tileSize * 0.54), '#ffffff', '#2c2452', 4.4);
       } else {
         const isReady = unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
         const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c + r)) : 0;
         const bobY = isReady ? -Math.sin(timeSec * 4.6 + c + r) * 1.1 : 0;
-        const yOff = (unlocked ? 1.4 : 2.3) + bobY;
+        const yOff = (unlocked ? 1.2 : 2.2) + bobY;
 
-        ctx.save();
-        if (!unlocked) ctx.globalAlpha = 0.80;
+        // Keep ALL cannons 100% rich & vivid like the Play Store jewel-box grid!
         drawCannonMascot(p.x + wiggleX, p.y + yOff, tileSize * 0.92, cn.color, cn.ammo, {
           facingSlab: false,
           readyGlow,
         });
-        ctx.restore();
       }
 
       if (cn.ice > 0) {
+        // Chunky 3D glossy frosted crystal ice cube matching Play Store #3/#4/#5!
         ctx.save();
-        const ig = ctx.createLinearGradient(x, y, x + tileSize, y + tileSize);
-        ig.addColorStop(0, 'rgba(182, 240, 255, 0.72)');
-        ig.addColorStop(0.5, 'rgba(108, 206, 255, 0.58)');
-        ig.addColorStop(1, 'rgba(72, 168, 245, 0.74)');
+        // Thick icy cyan 3D bottom lip
+        ctx.fillStyle = 'rgba(46, 152, 238, 0.82)';
+        drawRoundedRect(x + 2 + wiggleX, y + 4.5, tileSize - 4, tileSize - 5.5, 7);
+        ctx.fill();
+        // Translucent frosty sky-blue top cube face
+        const ig = ctx.createLinearGradient(x, y + 1, x + tileSize, y + tileSize - 2);
+        ig.addColorStop(0, 'rgba(205, 246, 255, 0.78)');
+        ig.addColorStop(0.5, 'rgba(116, 212, 255, 0.62)');
+        ig.addColorStop(1, 'rgba(66, 168, 248, 0.76)');
         ctx.fillStyle = ig;
-        drawRoundedRect(x + 1.5, y + 1.5, tileSize - 3, tileSize - 3, 6);
+        drawRoundedRect(x + 2 + wiggleX, y + 1.5, tileSize - 4, tileSize - 6, 7);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+        // Crisp crystalline diagonal glass glints
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
         ctx.beginPath();
-        ctx.moveTo(x + 5, y + 3);
-        ctx.lineTo(x + tileSize * 0.45, y + 3);
-        ctx.lineTo(x + 5, y + tileSize * 0.45);
+        ctx.moveTo(x + 5 + wiggleX, y + 3);
+        ctx.lineTo(x + tileSize * 0.46 + wiggleX, y + 3);
+        ctx.lineTo(x + 5 + wiggleX, y + tileSize * 0.44);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
         ctx.lineWidth = 2.0;
-        drawRoundedRect(x + 2, y + 2, tileSize - 4, tileSize - 4, 5.5);
+        drawRoundedRect(x + 2.5 + wiggleX, y + 2, tileSize - 5, tileSize - 6.5, 6.5);
         ctx.stroke();
 
-        drawOutlinedText(String(cn.ice), p.x, p.y + 1, Math.round(tileSize * 0.45), '#ffffff', '#19569c', 4.2);
+        drawOutlinedText(String(cn.ice), p.x + wiggleX, p.y + 0.5, Math.round(tileSize * 0.46), '#ffffff', '#154d96', 4.4);
         ctx.restore();
       }
 
@@ -2783,46 +3180,56 @@ function drawQueueGrid() {
 // 3D-PROJECTED ORB STREAMS, LIQUID SPLASHES & CONFETTI
 // ============================================================
 function drawBulletsAndParticles() {
-  // 1. 3D-projected dotted streams of glossy glowing orbs!
+  // 1. Dotted luminous trail beads + soft halos around the real 3D WebGL sphere orbs!
   for (const b of bullets) {
     const t = Math.min(1, b.t);
     const wx = b.fx + (b.tx - b.fx) * t;
-    const wy = b.fy + (b.ty - b.fy) * t + Math.sin(t * Math.PI) * 1.4;
+    const wy = b.fy + (b.ty - b.fy) * t + Math.sin(t * Math.PI) * 1.45;
     const wz = b.fz + (b.tz - b.fz) * t;
     const pt = project3D(wx, wy, wz);
-
-    // Subtle trail bead behind orb
-    const t0 = Math.max(0, t - 0.09);
+    const t0 = Math.max(0, t - 0.10);
     const pt0 = project3D(
       b.fx + (b.tx - b.fx) * t0,
-      b.fy + (b.ty - b.fy) * t0 + Math.sin(t0 * Math.PI) * 1.4,
+      b.fy + (b.ty - b.fy) * t0 + Math.sin(t0 * Math.PI) * 1.45,
       b.fz + (b.tz - b.fz) * t0
     );
     const sh = getShades(b.color);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.46)';
     ctx.beginPath();
-    ctx.arc(pt0.x, pt0.y, 2.1, 0, Math.PI * 2);
+    ctx.arc(pt0.x, pt0.y, 2.0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft glowing halo
     ctx.fillStyle = sh.base;
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.24;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 7.2, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
-    // Glossy 3D sphere orb
-    const og = ctx.createRadialGradient(pt.x - 1.6, pt.y - 1.6, 0.5, pt.x, pt.y, 4.8);
-    og.addColorStop(0, '#ffffff');
-    og.addColorStop(0.35, sh.hi);
-    og.addColorStop(0.82, sh.base);
-    og.addColorStop(1, sh.left);
-    ctx.fillStyle = og;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 4.6, 0, Math.PI * 2);
-    ctx.fill();
+    if (!gl) {
+      const og = ctx.createRadialGradient(pt.x - 1.6, pt.y - 1.6, 0.5, pt.x, pt.y, 4.8);
+      og.addColorStop(0, '#ffffff');
+      og.addColorStop(0.35, sh.hi);
+      og.addColorStop(0.82, sh.base);
+      og.addColorStop(1, sh.left);
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 1b. Golden stars zipping up to the top-left star pill!
+  for (const fs of flyingStars) {
+    if (fs.t < 0) continue;
+    const p = Math.min(1, fs.t);
+    const ease = p * p * (3 - 2 * p);
+    const tx = 38, ty = 52;
+    const x = fs.sx + (tx - fs.sx) * ease + Math.sin(p * Math.PI) * 28;
+    const y = fs.sy + (ty - fs.sy) * ease - Math.sin(p * Math.PI) * 42;
+    const sz = 16 * (1 - p * 0.25);
+    drawOutlinedText('★', x, y, Math.round(sz), '#ffe138', '#9c5500', 3);
   }
 
   // 2. Glossy liquid paint drips running down the carved voxel wall
@@ -2990,17 +3397,10 @@ function hideHint() {
 }
 
 function updateHud(artName) {
-  const l = document.getElementById('lvlLabel');
-  if (l && artName) l.textContent = `Ур. ${level} · ${artName}`;
-  const on = document.getElementById('icoSoundOn');
-  const off = document.getElementById('icoSoundOff');
-  if (on && off) {
-    on.classList.toggle('hidden', !soundOn);
-    off.classList.toggle('hidden', soundOn);
-  }
+  if (artName) currentArtName = artName;
 }
 
-function showOverlay(title, text, buttons, badge = '', showGrid = false) {
+function showOverlay(title, text, buttons, badge = '', showGrid = false, showActions = false) {
   const bEl = document.getElementById('ovBadge');
   if (badge) { bEl.textContent = badge; bEl.classList.remove('hidden'); }
   else bEl.classList.add('hidden');
@@ -3008,6 +3408,8 @@ function showOverlay(title, text, buttons, badge = '', showGrid = false) {
   document.getElementById('ovTitle').textContent = title;
   document.getElementById('ovText').textContent = text;
   document.getElementById('ovGrid').classList.toggle('hidden', !showGrid);
+  const aEl = document.getElementById('ovActions');
+  if (aEl) aEl.classList.toggle('hidden', !showActions);
 
   const wrap = document.getElementById('ovBtns');
   wrap.innerHTML = '';
@@ -3042,20 +3444,18 @@ window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
 window.addEventListener('resize', resize);
 
-document.getElementById('btnRestart').addEventListener('click', () => { ensureAudio(); buildLevel(level); });
-document.getElementById('btnSound').addEventListener('click', () => {
-  soundOn = !soundOn;
-  try { localStorage.setItem('cbv_sound', soundOn ? '1' : '0'); } catch (e) {}
-  updateHud();
-});
 document.getElementById('btnZoom').addEventListener('click', (e) => {
   zoomedOut = !zoomedOut;
   e.currentTarget.classList.toggle('active', zoomedOut);
   if (!zoomedOut) targetOrbitYaw = 0;
 });
-document.getElementById('lvlLabel').addEventListener('click', () => {
+document.getElementById('btnMenu').addEventListener('click', () => {
   ensureAudio();
-  openLevelPicker();
+  openMenu();
+});
+document.getElementById('progBtn').addEventListener('click', () => {
+  ensureAudio();
+  openMenu();
 });
 
 initGL();
