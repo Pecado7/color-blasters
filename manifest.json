@@ -1,15 +1,14 @@
 {
-  "name": "Color Blasters — Pixel Cannon",
+  "name": "Color Blasters: Pixel Cannon",
   "short_name": "Color Blasters",
-  "description": "Головоломка: стреляй цветными пушками и разбирай пиксель-арт. Без рекламы.",
-  "start_url": "./index.html",
-  "scope": "./",
-  "display": "fullscreen",
+  "description": "3D воксельная головоломка с цветными пушками — полностью без рекламы",
+  "start_url": "./",
+  "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1b1f3b",
-  "theme_color": "#1b1f3b",
+  "background_color": "#2d2666",
+  "theme_color": "#3c347a",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
   ]
 }

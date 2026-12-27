@@ -1,907 +1,1853 @@
 (() => {
 'use strict';
 
-// ---------- Палитра ----------
-const COLORS = {
-  R: '#ff4d4d', O: '#ff9a3c', Y: '#ffd93d', G: '#4cd964', g: '#1f9d55', B: '#3d7bff',
-  b: '#4fd1ff', P: '#a66bff', K: '#ff7eb6', W: '#f4f6fb', N: '#a0632b', D: '#3b4252',
-  S: '#ffd2a8', T: '#22c3a6'
+// ============================================================
+// PALETTE (soft vibrant toy-block colors matching screenshots)
+// ============================================================
+const PALETTE = {
+  R: '#ff4e63', // coral red
+  O: '#ff9638', // tangerine orange
+  Y: '#ffd93b', // sunny yellow
+  G: '#44d966', // bright green
+  g: '#1ea355', // forest green
+  B: '#3b7bff', // royal blue
+  b: '#3cc8ff', // sky cyan
+  T: '#12a89d', // teal
+  P: '#9a66ff', // lavender purple
+  K: '#ff70b8', // bubblegum pink
+  W: '#f7f8fc', // crisp white
+  C: '#f5e6c8', // warm cream
+  N: '#9c5c2b', // chocolate brown
+  D: '#2d3345', // dark slate/black
+  S: '#ffd0a6', // peach skin
+  A: '#507287', // slate blue-grey
 };
-const KEYS = Object.keys(COLORS);
-const COL = [null, ...KEYS.map(k => COLORS[k])];
-const IDX = {}; KEYS.forEach((k, i) => IDX[k] = i + 1);
+const KEYS = Object.keys(PALETTE);
+const COL = [null, ...KEYS.map(k => PALETTE[k])];
+const IDX = {}; KEYS.forEach((k, i) => { IDX[k] = i + 1; });
 
-function shade(hex, f) {
+function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
-  let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function shadeHex(hex, f) {
+  let [r, g, b] = hexToRgb(hex);
   if (f < 0) { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
   else { r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f; }
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
+const SHADE_CACHE = {};
+function getShades(ci) {
+  if (!SHADE_CACHE[ci]) {
+    const h = COL[ci];
+    SHADE_CACHE[ci] = {
+      base: h,
+      top: shadeHex(h, 0.20),
+      right: shadeHex(h, -0.02),
+      left: shadeHex(h, -0.26),
+      dark: shadeHex(h, -0.42),
+      hi: shadeHex(h, 0.45),
+    };
+  }
+  return SHADE_CACHE[ci];
+}
 
-// ---------- Рисунки уровней ----------
+// ============================================================
+// HANDCRAFTED PIXEL ARTS (Levels 1-12, incl. Bus & Penguin!)
+// ============================================================
 const ARTS = [
-  { name: 'Сердце', art: [
-    '..RR...RR..',
-    '.RRRR.RRRR.',
-    'RRKRRRRRRRR',
-    'RKKRRRRRRRR',
-    'RRRRRRRRRRR',
-    '.RRRRRRRRR.',
-    '..RRRRRRR..',
-    '...RRRRR...',
-    '....RRR....',
-    '.....R.....']},
-  { name: 'Смайлик', art: [
-    '....YYYY....',
-    '..YYYYYYYY..',
-    '.YYYYYYYYYY.',
-    '.YYDYYYYDYY.',
-    'YYYDYYYYDYYY',
-    'YYYYYYYYYYYY',
-    'YKKYYYYYYKKY',
-    'YYDYYYYYYDYY',
-    '.YYDDYYDDYY.',
-    '.YYYYDDYYYY.',
-    '..YYYYYYYY..',
-    '....YYYY....']},
-  { name: 'Яблоко', art: [
-    '.....N......',
-    '.....NGG....',
-    '....NGGG....',
-    '..RRRNRRR...',
-    '.RRWRRRRRR..',
-    'RRWRRRRRRRR.',
-    'RRRRRRRRRRR.',
-    'RRRRRRRRRRR.',
-    'RRRRRRRRRRR.',
-    '.RRRRRRRRR..',
-    '.RRRRRRRRR..',
-    '..RRR.RRR...']},
-  { name: 'Гриб', art: [
-    '....RRRR....',
-    '..RRWWRRRR..',
-    '.RRWWWWRRRR.',
-    '.RWWWWWRRWWR',
-    'RRRWWRRRWWWR',
-    'RRRRRRRRRWWR',
-    'RWWRRRRRRRRR',
-    '.RWWRRRRRRR.',
-    '...SSSSSS...',
-    '...SDSSDSS..',
-    '...SSSSSS...',
-    '....SSSS....']},
-  { name: 'Ёлка', art: [
-    '.....YY.....',
-    '....gGGg....',
-    '...gGGGGg...',
-    '..gGGRGGGg..',
-    '...gGGGGg...',
-    '..gGGGGBGg..',
-    '.gGRGGGGGGg.',
-    'gGGGGGGYGGGg',
-    '.gggggggggg.',
-    '.....NN.....',
-    '.....NN.....',
-    '....NNNN....']},
-  { name: 'Рыбка', art: [
-    '.....BBBB.......',
-    '...BBBBBBBB...B.',
-    '..BBWDBBBBBB.BB.',
-    '.BBBDDBbBbBBBBB.',
-    'BBBBBBbBbBbBBB..',
-    'OBBBBBBbBbBBBBB.',
-    '.OOBBBBBBBBB.BB.',
-    '..OOOBBBBBB...B.',
-    '....OOOOO.......']},
-  { name: 'Котик', art: [
-    '.D........D.',
-    '.DD......DD.',
-    '.DOD....DOD.',
-    '.DOODDDDOOD.',
-    '.DOOOOOOOOD.',
-    'DOOGDOOGDOOD',
-    'DOOGDOOGDOOD',
-    'DOOOOKKOOOOD',
-    'DWOOOOOOOOWD',
-    '.DWOODDOOWD.',
-    '..DDOOOODD..',
-    '....DDDD....']},
-  { name: 'Домик', art: [
-    '......RR......',
-    '.....RRRR.....',
-    '....RRRRRR....',
-    '...RRRRRRRR...',
-    '..RRRRRRRRRR..',
-    '.RRRRRRRRRRRR.',
-    '..WWWWWWWWWW..',
-    '..WbbWWWWbbW..',
-    '..WbbWWWWbbW..',
-    '..WWWWNNWWWW..',
-    '..WWWWNNWWWW..',
-    '..WWWWNYWWWW..',
-    'GGGGGGNNGGGGGG']},
-  { name: 'Звезда', art: [
-    '.......Y.......',
-    '......YYY......',
-    '......YOY......',
-    '.....YYOYY.....',
-    'YYYYYYYOYYYYYYY',
-    '.YYYYYOOOYYYYY.',
-    '..YYYYOOOYYYY..',
-    '...YYYYOYYYY...',
-    '...YYYYYYYYY...',
-    '..YYYYYYYYYYY..',
-    '..YYYY...YYYY..',
-    '.YYY.......YYY.',
-    '.Y...........Y.']},
-  { name: 'Радуга', art: [
-    '.....RRRRRR.....',
-    '...RROOOOOORR...',
-    '..ROOYYYYYYOOR..',
-    '.ROYYGGGGGGYYOR.',
-    '.ROYGGBBBBGGYOR.',
-    'ROYGBBPPPPBBGYOR',
-    'ROYGBP....PBGYOR',
-    'ROYGBP....PBGYOR',
-    'WWWWWW....WWWWWW',
-    '.WWWW......WWWW.']},
-  { name: 'Арбуз', art: [
-    'RRRRRRRRRRRRRR',
-    'RRDRRRRRRRDRRR',
-    'RRRRRDRRRRRRRR',
-    '.RRRRRRRDRRRR.',
-    '.RRDRRRRRRRDR.',
-    '..RRRRRDRRRR..',
-    '..WWRRRRRRWW..',
-    '...WWWWWWWW...',
-    '...gGGGGGGg...',
-    '....gggggg....']},
-  { name: 'Призрак', art: [
-    '....WWWWWW....',
-    '..WWWWWWWWWW..',
-    '.WWWWWWWWWWWW.',
-    '.WWBBWWWWBBWW.',
-    'WWWBDWWWWBDWWW',
-    'WWWBBWWWWBBWWW',
-    'WWWWWWKKWWWWWW',
-    'WWWWWWWWWWWWWW',
-    'WWWWWWWWWWWWWW',
-    'WWWWWWWWWWWWWW',
-    'WW.WWW..WWW.WW',
-    'W...WW..WW...W']},
-  { name: 'Цветок', art: [
-    '....KKK.KKK....',
-    '...KKKKKKKKK...',
-    '...KKKYYYKKK...',
-    '..KKKYYOYYKKK..',
-    '...KKYOOOYKK...',
-    '..KKKYYOYYKKK..',
-    '...KKKYYYKKK...',
-    '...KKKKKKKKK...',
-    '....KKK.KKK....',
-    '.......G.......',
-    '..GG...G...GG..',
-    '...GGG.G.GGG...',
-    '.....GGGGG.....',
-    '.......G.......']},
-  { name: 'Пришелец', art: [
-    '..P.......P..',
-    '...P.....P...',
-    '..PPPPPPPPP..',
-    '.PPGPPPPPGPP.',
-    'PPPGGPPPGGPPP',
-    'PPPPPPPPPPPPP',
-    'P.PPPPPPPPP.P',
-    'P.P.......P.P',
-    '...PP...PP...',
-    '..BBB...BBB..']},
-  { name: 'Зелье', art: [
-    '.....NNN.....',
-    '.....WWW.....',
-    '......b......',
-    '......b......',
-    '....bbbbb....',
-    '...bWbbbbb...',
-    '..bWPPPPPPb..',
-    '.bPPKPPPPPPb.',
-    '.bPPPPPKPPPb.',
-    '.bPPPPPPPPPb.',
-    '.bPKPPPPPKPb.',
-    '..bPPPPPPPb..',
-    '...bbbbbbb...']},
-  { name: 'Черепаха', art: [
-    '.......gggg.......',
-    '.....ggGGGGgg.....',
-    '....gGGNNNNGGg....',
-    '...gGNNGGGGNNGg..S',
-    '..gGNGGNNNNGGNGgSS',
-    '..gGNGNNGGNNGNGgSD',
-    '..gGNGNGGGGNGNGgSS',
-    '..gGGNNGGGGNNGGg..',
-    '...ggggggggggggg..',
-    '...SS.......SS....',
-    '..SSS.......SSS...']},
-  { name: 'Ракета', art: [
-    '......R......',
-    '.....RRR.....',
-    '....RWWWR....',
-    '....WWWWW....',
-    '....WbbbW....',
-    '....WbBbW....',
-    '....WbbbW....',
-    '....WWWWW....',
-    '...RWWWWWR...',
-    '..RRWWWWWRR..',
-    '.RRRWWWWWRRR.',
-    '.RR.WWWWW.RR.',
-    '.....OYO.....',
-    '.....YOY.....',
-    '......O......']},
+  { name: 'Автобус', h: 5, grid: [
+    'bbbbbbbbbb',
+    'bYYYYYYYYb',
+    'bYbbYbbYYb',
+    'bYYYYYYYYb',
+    'bYYYYYWWYb',
+    'bOOOOOOOOO',
+    'bOOOOOOOOO',
+    'bDDYYYYDDb',
+    'bDDbbbbDDb',
+    'bbbbbbbbbb',
+  ]},
+  { name: 'Пингвин', h: 5, grid: [
+    'bbbbbbbbbb',
+    'bbbDDDDbbb',
+    'bbDDDDDDbb',
+    'bbDWDDWDbb',
+    'bbDDWWDDbb',
+    'bbDDOODDbb',
+    'bDDWWWWDDb',
+    'bDDWWWWDDb',
+    'bbDDWWDDbb',
+    'bbOODDOObb',
+  ]},
+  { name: 'Воздушный шар', h: 6, grid: [
+    'bbbbBBBBBBBB',
+    'bbbBRRYYRRBb',
+    'bbBRRYYYYRRB',
+    'bbBWWYYWWYYB',
+    'bbBWWYYWWYYB',
+    'bbbBYYYYYYBb',
+    'bWWbbBYYBbbW',
+    'WWWWWbNNbWWW',
+    'bbAAAANNNAAA',
+    'bAAAAWAAWAAA',
+    'AAAAWWWWAAAA',
+    'AAAAAAAAAAAA',
+  ]},
+  { name: 'Кролик', h: 6, grid: [
+    'bbWWbbbbWWbb',
+    'bWKWWbbWWKWb',
+    'bWKWWbbWWKWb',
+    'bbWWWWWWWWbb',
+    'bWWWDWWWDWWb',
+    'bWWWWKKWWWWb',
+    'PWWOOOOOOWWP',
+    'PPWWWWWWWWPP',
+    'PPbWWWWWWbPP',
+    'PPbbWWWWbbPP',
+    'PPPPPPPPPPPP',
+    'PPPPPPPPPPPP',
+  ]},
+  { name: 'Сердце', h: 5, grid: [
+    'CCRRCCCCRRCC',
+    'CRRRRCRRRRRC',
+    'CRKRRRRRRRRC',
+    'CKKRRRRRRRRC',
+    'CRRRRRRRRRRC',
+    'CCRRRRRRRRCC',
+    'CCCRRRRRRCCC',
+    'CCCCRRRRCCCC',
+    'CCCCCRRCCCCC',
+    'CCCCCCCCCCCC',
+  ]},
+  { name: 'Уточка', h: 6, grid: [
+    'bbbbbbbbbbbb',
+    'bbbYYYYYYbbb',
+    'bbYYYYYYYYbb',
+    'bbYYDYYYYYbb',
+    'bOOOYYYYYYbb',
+    'bbbYYYYYYYbb',
+    'bbbYYYYOOYbb',
+    'bbYYYYYYYYYb',
+    'TTYYYYYYYYTT',
+    'TTTTYYYYTTTT',
+    'TTTTTTTTTTTT',
+    'bbbbbbbbbbbb',
+  ]},
+  { name: 'Грибок', h: 6, grid: [
+    'GGGGGGGGGGGG',
+    'GGGGRRRRGGGG',
+    'GGRRWWRRRRGG',
+    'GRRWWWWRRRRG',
+    'GRWWWWRRWWRG',
+    'GRRRRRRRRRRG',
+    'GGRRRRRRRRGG',
+    'GGGSSSSSSGGG',
+    'GGGSDSSDSGGG',
+    'GGGSSSSSSGGG',
+    'GGGGGGGGGGGG',
+    'gggggggggggg',
+  ]},
+  { name: 'Котик', h: 6, grid: [
+    'CCDDCCCCDDCC',
+    'CCDODCCDODCC',
+    'CCDOODDOODCC',
+    'CCDOOOOOODCC',
+    'CDOOGDOOGDOC',
+    'CDOOOOOOOODC',
+    'CDOOOKKOOODC',
+    'CDWOOOOOOWDC',
+    'CCDWODDOWDCC',
+    'CCCDDDDDDCCC',
+    'CCCCCCCCCCCC',
+    'PPPPPPPPPPPP',
+  ]},
+  { name: 'Домик', h: 6, grid: [
+    'bbbbbbbbbbbb',
+    'bbbbRRRRbbbb',
+    'bbbRRRRRRbbb',
+    'bbRRRRRRRRbb',
+    'bRRRRRRRRRRb',
+    'bbCCCCCCCCbb',
+    'bbCbbCCbbCbb',
+    'bbCbbCCbbCbb',
+    'bbCCCCNNCCbb',
+    'bbCCCCNNCCbb',
+    'GGGGGGGGGGGG',
+    'gggggggggggg',
+  ]},
+  { name: 'Осьминог', h: 6, grid: [
+    'bCCbbbbbbCCb',
+    'CCCbKKKKbCCC',
+    'CCbKKKKKKbCC',
+    'CCbKDKKDKbCC',
+    'CCbKKKKKKbCC',
+    'CCbKCCCCKbCC',
+    'bCCKbKKbKCCb',
+    'TTKbKbKbKTTT',
+    'TTKKbKKbKTTT',
+    'TTTggggggTTT',
+    'TTTTggggTTTT',
+    'TTTTTTTTTTTT',
+  ]},
+  { name: 'Ракета', h: 6, grid: [
+    'DDDDDDDDDDDD',
+    'DDDDDRRDDDDD',
+    'DDDDRRRRDDDD',
+    'DDDDWWWWDDDD',
+    'DDDDWbbWDDDD',
+    'DDDDWWWWDDDD',
+    'DDDDRWWWRDDD',
+    'DDDRRWWWRRDD',
+    'DDDRDWWWDDRD',
+    'DDDDDYYDDDDD',
+    'DDDDDOODDDDD',
+    'DDDDDDDDDDDD',
+  ]},
+  { name: 'Пицца', h: 6, grid: [
+    'CCCCCCCCCCCC',
+    'CCNNNNNNNNCC',
+    'CCNOOOOOONCC',
+    'CCNYYYYYYNCC',
+    'CCCYRYYRYCCC',
+    'CCCYYYYYYCCC',
+    'CCCCYGRYCCCC',
+    'CCCCYYYYCCCC',
+    'CCCCCYYCCCCC',
+    'CCCCCYYCCCCC',
+    'CCCCCCCCCCCC',
+    'CCCCCCCCCCCC',
+  ]},
 ];
 
-// ---------- Утилиты ----------
-function rngFrom(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function shuffle(a, rng) {
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
-
-function parseArt(art) {
-  const H = art.length, W = Math.max(...art.map(r => r.length));
+// Procedural colorful patterns after level 12
+function generateProcArt(lvl) {
+  const seed = lvl * 7919 + 1337;
+  let s = seed >>> 0;
+  const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const pool = ['R', 'O', 'Y', 'G', 'B', 'b', 'T', 'P', 'K', 'C', 'W'];
+  const picked = [];
+  while (picked.length < 5 + (lvl % 2)) {
+    const k = pool[(rand() * pool.length) | 0];
+    if (!picked.includes(k)) picked.push(k);
+  }
+  const N = 12;
   const grid = [];
-  for (let y = 0; y < H; y++) {
-    const row = [];
-    for (let x = 0; x < W; x++) {
-      const ch = art[y][x] || '.';
-      row.push(IDX[ch] || 0);
+  const bg = picked[0];
+  for (let x = 0; x < N; x++) {
+    let row = '';
+    for (let y = 0; y < N; y++) {
+      const mx = Math.min(x, N - 1 - x);
+      const my = Math.min(y, N - 1 - y);
+      const d = Math.hypot(x - (N - 1) / 2, y - (N - 1) / 2);
+      const mode = lvl % 3;
+      let ch = bg;
+      if (mode === 0) ch = picked[(Math.floor(d * 1.15)) % picked.length];
+      else if (mode === 1) ch = picked[(mx + my) % picked.length];
+      else ch = picked[(Math.min(mx, my) + ((x + y) % 2)) % picked.length];
+      row += ch;
     }
     grid.push(row);
   }
-  return { W, H, grid };
+  return { name: `Узор #${lvl}`, h: 6, grid };
 }
 
-// Процедурная генерация симметричного пиксель-арта для бесконечных уровней
-function genArt(level) {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const rng = rngFrom(level * 7919 + 13 + attempt * 101);
-    const extra = Math.max(0, level - ARTS.length);
-    const W = 12 + Math.min(8, Math.floor(extra / 3));
-    const H = W + Math.floor(rng() * 3) - 1;
-    const half = Math.ceil(W / 2);
-    let m = [];
-    const cx = (W - 1) / 2, cy = (H - 1) / 2;
-    for (let y = 0; y < H; y++) {
-      const row = new Array(W).fill(false);
-      for (let x = 0; x < half; x++) {
-        const d = Math.hypot((x - cx) / W, (y - cy) / H);
-        const v = rng() < 1.05 - d * 1.5;
-        row[x] = v; row[W - 1 - x] = v;
-      }
-      m.push(row);
-    }
-    for (let it = 0; it < 2; it++) {
-      const n = m.map(r => r.slice());
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        let c = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          if (m[y + dy] && m[y + dy][x + dx]) c++;
-        }
-        n[y][x] = m[y][x] ? c >= 3 : c >= 5;
-      }
-      m = n;
-    }
-    let count = 0; m.forEach(r => r.forEach(v => count += v ? 1 : 0));
-    if (count < W * H * 0.4) continue;
+// ============================================================
+// SEEDED RNG
+// ============================================================
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
 
-    // расстояние до края (Чебышёв) — даёт концентрические «слои»
-    const dist = m.map(r => r.map(v => v ? Infinity : 0));
-    const q = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!m[y][x]) q.push([x, y]);
-    for (let y = -1; y <= H; y++) for (let x = -1; x <= W; x++) {
-      if (x < 0 || y < 0 || x >= W || y >= H) {
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx, ny = y + dy;
-          if (nx >= 0 && ny >= 0 && nx < W && ny < H && m[ny][nx] && dist[ny][nx] > 1) { dist[ny][nx] = 1; q.push([nx, ny]); }
-        }
-      }
-    }
-    for (let i = 0; i < q.length; i++) {
-      const [x, y] = q[i];
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < W && ny < H && dist[ny][nx] > dist[y][x] + 1) { dist[ny][nx] = dist[y][x] + 1; q.push([nx, ny]); }
-      }
-    }
-    const k = Math.min(3 + Math.floor(extra / 6), 6);
-    const pal = shuffle(KEYS.slice(), rng).slice(0, k);
-    const bw = 1 + Math.floor(rng() * 2);
-    const grid = m.map((r, y) => r.map((v, x) => v ? IDX[pal[Math.floor((dist[y][x] - 1) / bw) % k]] : 0));
-    // симметричные «пятна»
-    const spots = 2 + Math.floor(rng() * 4);
-    for (let s = 0; s < spots; s++) {
-      const x = Math.floor(rng() * half), y = Math.floor(rng() * H);
-      if (!grid[y][x]) continue;
-      const c = IDX[pal[Math.floor(rng() * k)]];
-      const big = rng() < 0.5;
-      for (let dy = 0; dy <= (big ? 1 : 0); dy++) for (let dx = 0; dx <= (big ? 1 : 0); dx++) {
-        const yy = y + dy, xx = x + dx;
-        if (yy < H && xx < half && grid[yy][xx]) { grid[yy][xx] = c; grid[yy][W - 1 - xx] = c; }
-      }
-    }
-    return { W, H, grid };
+// ============================================================
+// AUDIO (Web Audio API — zero assets, clean playful foley)
+// ============================================================
+let audioCtx = null;
+let soundOn = true;
+try { soundOn = localStorage.getItem('cbv_sound') !== '0'; } catch (e) {}
+
+function ensureAudio() {
+  if (!soundOn) return null;
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
   }
-  return parseArt(ARTS[level % ARTS.length].art);
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
 }
+function playTone(freq, dur, type = 'sine', vol = 0.08, slide = 0) {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const t = ac.currentTime;
+  const o = ac.createOscillator();
+  const g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ac.destination);
+  o.start(t); o.stop(t + dur);
+}
+function sfxLaunch() { playTone(320, 0.11, 'triangle', 0.11, 260); }
+function sfxHit(combo = 0) {
+  const f = 420 + Math.min(combo, 20) * 18 + Math.random() * 40;
+  playTone(f, 0.055, 'sine', 0.045, 90);
+}
+function sfxDone() {
+  playTone(523, 0.12, 'triangle', 0.09, 0);
+  setTimeout(() => playTone(659, 0.14, 'triangle', 0.09, 0), 55);
+}
+function sfxIce() { playTone(1200, 0.1, 'sine', 0.07, -500); }
+function sfxBooster() {
+  playTone(300, 0.16, 'sawtooth', 0.05, 620);
+  setTimeout(() => playTone(740, 0.18, 'triangle', 0.08, 220), 70);
+}
+function sfxWin() {
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.28, 'triangle', 0.1), i * 90));
+}
+function sfxLose() {
+  [330, 294, 247, 196].forEach((f, i) => setTimeout(() => playTone(f, 0.24, 'sawtooth', 0.06), i * 110));
+}
+function sfxError() { playTone(160, 0.1, 'square', 0.05, -40); }
 
-// Порядок «снятия слоёв» снаружи внутрь — для разумной очереди пушек
-function peelLayers(grid, W, H) {
-  const g = grid.map(r => r.slice());
-  const layer = grid.map(r => r.map(() => -1));
-  let remaining = 0; g.forEach(r => r.forEach(v => remaining += v ? 1 : 0));
-  let L = 0;
-  while (remaining > 0 && L < 500) {
-    const vis = new Set();
-    for (let x = 0; x < W; x++) {
-      for (let y = 0; y < H; y++) if (g[y][x]) { vis.add(y * W + x); break; }
-      for (let y = H - 1; y >= 0; y--) if (g[y][x]) { vis.add(y * W + x); break; }
-    }
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) if (g[y][x]) { vis.add(y * W + x); break; }
-      for (let x = W - 1; x >= 0; x--) if (g[y][x]) { vis.add(y * W + x); break; }
-    }
-    for (const id of vis) { const x = id % W, y = (id / W) | 0; layer[y][x] = L; g[y][x] = 0; remaining--; }
-    L++;
+// ============================================================
+// GAME STATE
+// ============================================================
+const BASE_SLOTS = 6;
+const MAX_SLOTS = 7;
+
+let level = 1;
+try { level = Math.max(1, parseInt(localStorage.getItem('cbv_level') || '1', 10)); } catch (e) {}
+
+let W = 10, D = 10, H = 5;
+let voxels = []; // flat Uint8Array size W*D*H: (x*D + y)*H + z
+let totalVoxels = 0;
+let remainingVoxels = 0;
+let stars = 0;
+
+let slots = []; // array of slot objects { cannon, recoil, cd, lastTarget }
+let maxSlots = BASE_SLOTS;
+
+let qCols = 6, qRows = 4;
+let queue = []; // queue[c][r], r=0 is TOP (front/accessible)
+let totalCannons = 0;
+let clearedCannons = 0;
+
+let boosters = { fan: 2, pick: 2, slot: 1 };
+let bullets = [];
+let particles = [];
+let floatingPop = [];
+let flyingCannons = [];
+
+let status = 'play'; // 'play' | 'win' | 'lose'
+let zoomedOut = false;
+let zoomLerp = 0;
+let hitCombo = 0;
+let lastHitTime = 0;
+let deadlockTimer = 0;
+let shakeTime = 0;
+let timeSec = 0;
+let lastFrame = 0;
+
+let layout = {};
+
+// ============================================================
+// VOXEL HELPERS
+// ============================================================
+function vIdx(x, y, z) { return (x * D + y) * H + z; }
+function getV(x, y, z) {
+  if (x < 0 || x >= W || y < 0 || y >= D || z < 0 || z >= H) return 0;
+  return voxels[vIdx(x, y, z)];
+}
+function setV(x, y, z, c) { voxels[vIdx(x, y, z)] = c; }
+
+// Exposed on the front-right face (+y facing the cannons)
+function getExposedFront(x, z) {
+  for (let y = D - 1; y >= 0; y--) {
+    const c = getV(x, y, z);
+    if (c) return { x, y, z, c };
   }
-  return layer;
-}
-
-function makeCannons(grid, W, H, lvl, rng) {
-  const layer = peelLayers(grid, W, H);
-  const byColor = {};
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const c = grid[y][x];
-    if (c) (byColor[c] = byColor[c] || []).push(layer[y][x]);
-  }
-  const chunks = lvl < 3 ? [20, 25, 30] : lvl < 10 ? [10, 15, 20] : lvl < 20 ? [5, 10, 15, 20] : [5, 10, 10, 15];
-  const noise = Math.min(7, 0.6 + lvl * 0.2);
-  const list = [];
-  let id = 0;
-  for (const c in byColor) {
-    const arr = byColor[c].sort((a, b) => a - b);
-    let i = 0;
-    while (i < arr.length) {
-      let sz = chunks[Math.floor(rng() * chunks.length)];
-      if (arr.length - i - sz < 4) sz = arr.length - i;
-      const part = arr.slice(i, i + sz);
-      const t = part.reduce((s, v) => s + v, 0) / part.length;
-      list.push({ id: id++, color: +c, ammo: sz, t: t + rng() * noise });
-      i += sz;
-    }
-  }
-  list.sort((a, b) => a.t - b.t);
-  let nl = lvl < 2 ? 2 : lvl < 8 ? 3 : 4;
-  nl = Math.max(1, Math.min(nl, list.length));
-  const lanes = Array.from({ length: nl }, () => []);
-  list.forEach((c, i) => lanes[i % nl].push(c));
-  return lanes;
-}
-
-function buildPath(W, H) {
-  const p = [{ c: 'BL' }];
-  for (let x = 0; x < W; x++) p.push({ side: 'B', k: x });
-  p.push({ c: 'BR' });
-  for (let y = H - 1; y >= 0; y--) p.push({ side: 'R', k: y });
-  p.push({ c: 'TR' });
-  for (let x = W - 1; x >= 0; x--) p.push({ side: 'T', k: x });
-  p.push({ c: 'TL' });
-  for (let y = 0; y < H; y++) p.push({ side: 'L', k: y });
-  return p;
-}
-const ANG = { B: -Math.PI / 2, R: Math.PI, T: Math.PI / 2, L: 0, BL: -Math.PI / 4, BR: -3 * Math.PI / 4, TR: 3 * Math.PI / 4, TL: Math.PI / 4 };
-
-// ---------- Состояние ----------
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const $ = id => document.getElementById(id);
-let DPR = 1, VW = 0, VH = 0;
-const L = {};
-let S = null;
-let hits = [];
-const BELT_CAP = 5;
-let soundOn = localStorage.getItem('cb_sound') !== '0';
-let level = parseInt(localStorage.getItem('cb_level') || '0', 10) || 0;
-let time = 0;
-
-function loadLevel(lv) {
-  level = lv;
-  localStorage.setItem('cb_level', String(lv));
-  const rng = rngFrom(lv * 31 + 7);
-  const isArt = lv < ARTS.length;
-  const data = isArt ? parseArt(ARTS[lv].art) : genArt(lv);
-  const grid = data.grid;
-  let total = 0; grid.forEach(r => r.forEach(v => total += v ? 1 : 0));
-  S = {
-    W: data.W, H: data.H, grid, total, remaining: total,
-    name: isArt ? ARTS[lv].name : 'Пиксель-арт',
-    lanes: makeCannons(grid, data.W, data.H, lv, rng),
-    slots: new Array(5).fill(null),
-    belt: [], bullets: [], particles: [], popups: [],
-    path: buildPath(data.W, data.H),
-    status: 'play', continued: false, toast: null, winT: 0,
-  };
-  S.speed = Math.max(9, S.path.length / 6.5);
-  $('lvl').textContent = `Уровень ${lv + 1} · ${S.name}`;
-  updateProgress();
-  hideOverlay();
-  resize();
-  showToast(`Уровень ${lv + 1}`);
-}
-
-function updateProgress() {
-  $('prog').style.width = (100 * (1 - S.remaining / S.total)).toFixed(1) + '%';
-}
-
-function showToast(text) { S.toast = { text, t: 1.6 }; }
-
-// ---------- Звук ----------
-let actx = null;
-function beep(freq, dur = 0.06, type = 'square', vol = 0.04) {
-  if (!soundOn) return;
-  try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.value = freq;
-    const t = actx.currentTime;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(actx.destination);
-    o.start(t); o.stop(t + dur);
-  } catch (e) { /* ignore */ }
-}
-function vibrate(ms) { if (soundOn && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
-
-// ---------- Раскладка ----------
-function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 3);
-  VW = window.innerWidth; VH = window.innerHeight;
-  canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (S) computeLayout();
-}
-
-function computeLayout() {
-  const hudH = 70, pad = 10;
-  const slotN = S.slots.length;
-  const unit = Math.max(34, Math.min(62, (VW - 2 * pad) / Math.max(slotN, 5) - 10, VH * 0.075));
-  L.unit = unit;
-  L.lanesH = 3 * (unit * 0.85 + 6) + 24;
-  L.slotsH = unit + 22;
-  const boardTop = hudH;
-  const boardBottom = VH - L.lanesH - L.slotsH - 8;
-  const availH = boardBottom - boardTop, availW = VW - 2 * pad;
-  const m = Math.max(20, unit * 0.62);
-  let c = Math.floor(Math.min((availW - 2 * m) / S.W, (availH - 2 * m) / S.H));
-  c = Math.max(4, Math.min(c, 40));
-  L.cell = c; L.m = m;
-  L.bw = c * S.W; L.bh = c * S.H;
-  L.bx = Math.round((VW - L.bw) / 2);
-  L.by = Math.round(boardTop + m + (availH - 2 * m - L.bh) / 2);
-  L.slotsY = boardBottom + 10;
-  L.lanesY = L.slotsY + L.slotsH;
-}
-
-function nodeXY(i) {
-  const n = S.path[i % S.path.length];
-  const l = L.bx - L.m, r = L.bx + L.bw + L.m, t = L.by - L.m, b = L.by + L.bh + L.m, c = L.cell;
-  switch (n.c) {
-    case 'BL': return [l, b];
-    case 'BR': return [r, b];
-    case 'TR': return [r, t];
-    case 'TL': return [l, t];
-  }
-  switch (n.side) {
-    case 'B': return [L.bx + (n.k + 0.5) * c, b];
-    case 'R': return [r, L.by + (n.k + 0.5) * c];
-    case 'T': return [L.bx + (n.k + 0.5) * c, t];
-    default: return [l, L.by + (n.k + 0.5) * c];
-  }
-}
-function beltXY(s) {
-  const i = Math.floor(s), f = s - i;
-  const a = nodeXY(i), b = nodeXY(i + 1);
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-}
-function beltAngle(s) {
-  const n = S.path[Math.floor(s) % S.path.length];
-  return ANG[n.c || n.side];
-}
-function cellCenter(x, y) { return [L.bx + (x + 0.5) * L.cell, L.by + (y + 0.5) * L.cell]; }
-
-// ---------- Логика ----------
-function firstHit(side, k) {
-  const g = S.grid;
-  if (side === 'B') { for (let y = S.H - 1; y >= 0; y--) if (g[y][k] > 0) return [k, y]; }
-  else if (side === 'T') { for (let y = 0; y < S.H; y++) if (g[y][k] > 0) return [k, y]; }
-  else if (side === 'R') { for (let x = S.W - 1; x >= 0; x--) if (g[k][x] > 0) return [x, k]; }
-  else { for (let x = 0; x < S.W; x++) if (g[k][x] > 0) return [x, k]; }
   return null;
 }
 
-function canLaunch() {
-  if (S.status !== 'play') return false;
-  if (S.belt.length >= BELT_CAP) { showToast('Конвейер заполнен!'); beep(140, 0.12, 'sawtooth', 0.04); return false; }
-  for (const b of S.belt) if (b.s < 1.3) return false;
+function getExposedMap() {
+  const byColor = {};
+  const list = [];
+  for (let x = 0; x < W; x++) {
+    for (let z = 0; z < H; z++) {
+      const v = getExposedFront(x, z);
+      if (v) {
+        list.push(v);
+        if (!byColor[v.c]) byColor[v.c] = [];
+        byColor[v.c].push(v);
+      }
+    }
+  }
+  return { byColor, list };
+}
+
+function findBestTarget(color, slotIdx) {
+  // Prefer exposed voxels near the slot's x position and higher z for juicy top-down peeling
+  const targetX = (W - 1) - (slotIdx / Math.max(1, maxSlots - 1)) * (W - 1);
+  let best = null;
+  let bestScore = Infinity;
+  for (let x = 0; x < W; x++) {
+    for (let z = H - 1; z >= 0; z--) {
+      const v = getExposedFront(x, z);
+      if (v && v.c === color) {
+        // Favor closest y (front-most) + aligned x + slightly higher z
+        const score = (D - 1 - v.y) * 2.4 + Math.abs(x - targetX) * 0.9 + (H - 1 - z) * 0.25;
+        if (score < bestScore) {
+          bestScore = score;
+          best = v;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// ============================================================
+// LEVEL BUILDER (Guaranteed exact ammo + fair queue ordering)
+// ============================================================
+function buildLevel(lvl) {
+  const art = lvl <= ARTS.length ? ARTS[lvl - 1] : generateProcArt(lvl);
+  const grid = art.grid;
+  W = grid.length;
+  D = grid[0].length;
+  H = art.h || 5;
+  voxels = new Uint8Array(W * D * H);
+
+  totalVoxels = 0;
+  const colorTotals = {};
+  // Also track average y-depth (higher y = closer to front = earlier exposed!)
+  const colorDepthSum = {};
+
+  for (let x = 0; x < W; x++) {
+    const row = grid[x];
+    for (let y = 0; y < D; y++) {
+      const ch = row[y];
+      const ci = IDX[ch] || IDX.C;
+      for (let z = 0; z < H; z++) {
+        setV(x, y, z, ci);
+        totalVoxels++;
+        colorTotals[ci] = (colorTotals[ci] || 0) + 1;
+        colorDepthSum[ci] = (colorDepthSum[ci] || 0) + y;
+      }
+    }
+  }
+  remainingVoxels = totalVoxels;
+
+  // Build cannons per color with exact ammo matching totalVoxels
+  const rng = makeRng(lvl * 48271 + 911);
+  const colors = Object.keys(colorTotals).map(Number);
+
+  // Sort colors by how front-exposed they are (avg y desc)
+  colors.sort((a, b) => (colorDepthSum[b] / colorTotals[b]) - (colorDepthSum[a] / colorTotals[a]));
+
+  // Target total number of cannons depending on level
+  const targetCannons = Math.min(42, Math.max(18, Math.round(totalVoxels / (lvl <= 2 ? 22 : 24))));
+  const allCannons = [];
+  let nextId = 1;
+
+  // First, split each color into well-sized chunks
+  const rawPerColor = [];
+  let totalChunks = 0;
+  for (const ci of colors) {
+    const tot = colorTotals[ci];
+    const desired = Math.max(1, Math.round((tot / totalVoxels) * targetCannons));
+    rawPerColor.push({ ci, tot, count: Math.min(tot, desired) });
+    totalChunks += Math.min(tot, desired);
+  }
+  // Cap/trim to fit nicely in grid
+  const maxGridCols = lvl <= 2 ? 6 : 7;
+  const maxRows = lvl <= 2 ? 4 : lvl <= 5 ? 5 : 6;
+  const maxCells = maxGridCols * maxRows;
+  while (totalChunks > maxCells) {
+    let best = rawPerColor[0];
+    for (const rc of rawPerColor) if (rc.count > best.count) best = rc;
+    if (best.count <= 1) break;
+    best.count--;
+    totalChunks--;
+  }
+
+  for (const rc of rawPerColor) {
+    const base = Math.floor(rc.tot / rc.count);
+    let rem = rc.tot - base * rc.count;
+    for (let i = 0; i < rc.count; i++) {
+      const ammo = base + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
+      // Earlier chunks have higher priority weight (front-most)
+      const priority = (rc.ci && colorDepthSum[rc.ci] / colorTotals[rc.ci]) - i * 0.4 + (rng() - 0.5) * 1.8;
+      allCannons.push({
+        id: nextId++,
+        color: rc.ci,
+        ammo,
+        maxAmmo: ammo,
+        priority,
+        mystery: false,
+        ice: 0,
+        linkId: 0,
+      });
+    }
+  }
+
+  // Sort by priority desc (front-most colors go toward top rows)
+  allCannons.sort((a, b) => b.priority - a.priority);
+
+  qCols = maxGridCols;
+  qRows = Math.max(3, Math.ceil(allCannons.length / qCols));
+  queue = Array.from({ length: qCols }, () => Array(qRows).fill(null));
+
+  // Fill row by row from top (r=0 is accessible) with slight horizontal shuffle per row
+  let idx = 0;
+  for (let r = 0; r < qRows && idx < allCannons.length; r++) {
+    const rowItems = [];
+    for (let c = 0; c < qCols && idx < allCannons.length; c++) {
+      rowItems.push(allCannons[idx++]);
+    }
+    // Shuffle within row so colors look natural & varied
+    for (let i = rowItems.length - 1; i > 0; i--) {
+      const j = (rng() * (i + 1)) | 0;
+      [rowItems[i], rowItems[j]] = [rowItems[j], rowItems[i]];
+    }
+    for (let c = 0; c < rowItems.length; c++) {
+      queue[c][r] = rowItems[c];
+    }
+  }
+
+  // Add special mechanics starting Level 2+ (faithful to Color Blasters!)
+  // 1. Mystery '?' cannons (in non-top rows; reveal when reaching top of column)
+  if (lvl >= 2) {
+    const mystCount = Math.min(8, 1 + Math.floor(lvl * 0.8));
+    let placed = 0;
+    for (let tries = 0; tries < 60 && placed < mystCount; tries++) {
+      const c = (rng() * qCols) | 0;
+      const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
+      const cn = queue[c][r];
+      if (cn && !cn.mystery && cn.ice === 0) {
+        cn.mystery = true;
+        placed++;
+      }
+    }
+  }
+
+  // 2. Link cannons (adjacent horizontal pairs bound by orange bracket)
+  if (lvl >= 3) {
+    const linkPairs = Math.min(3, Math.floor((lvl - 1) / 2));
+    let nextLink = 1;
+    let placed = 0;
+    for (let tries = 0; tries < 60 && placed < linkPairs; tries++) {
+      const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
+      const c = (rng() * (qCols - 1)) | 0;
+      const a = queue[c][r];
+      const b = queue[c + 1][r];
+      if (a && b && !a.linkId && !b.linkId && !a.mystery && !b.mystery && a.ice === 0 && b.ice === 0) {
+        a.linkId = nextLink;
+        b.linkId = nextLink;
+        nextLink++;
+        placed++;
+      }
+    }
+  }
+
+  // 3. Frozen / Iced cannons (with countdown 1..4)
+  if (lvl >= 3) {
+    const iceCount = Math.min(5, Math.floor((lvl - 1) / 2) + 1);
+    let placed = 0;
+    for (let tries = 0; tries < 60 && placed < iceCount; tries++) {
+      const r = 1 + ((rng() * Math.max(1, qRows - 1)) | 0);
+      const c = (rng() * qCols) | 0;
+      const cn = queue[c][r];
+      if (cn && cn.ice === 0 && !cn.linkId && !cn.mystery) {
+        cn.ice = 1 + ((rng() * Math.min(4, 1 + Math.floor(lvl / 2))) | 0);
+        placed++;
+      }
+    }
+  }
+
+  // Guarantee top row reveals nothing hidden
+  for (let c = 0; c < qCols; c++) {
+    const t = getTopCell(c);
+    if (t && t.cannon.mystery) t.cannon.mystery = false;
+  }
+
+  totalCannons = allCannons.length;
+  clearedCannons = 0;
+  stars = 0;
+  maxSlots = BASE_SLOTS;
+  slots = Array(MAX_SLOTS).fill(null);
+  boosters = { fan: 2, pick: 2, slot: 1 };
+  bullets = [];
+  particles = [];
+  floatingPop = [];
+  flyingCannons = [];
+  status = 'play';
+  deadlockTimer = 0;
+  hitCombo = 0;
+  zoomedOut = false;
+
+  updateHud(art.name);
+  hideOverlay();
+  hideHint();
+}
+
+function getTopCell(col) {
+  for (let r = 0; r < qRows; r++) {
+    if (queue[col][r]) return { col, row: r, cannon: queue[col][r] };
+  }
+  return null;
+}
+
+function findLinkedPartner(col, row, linkId) {
+  if (!linkId) return null;
+  if (col > 0 && queue[col - 1][row] && queue[col - 1][row].linkId === linkId) {
+    return { col: col - 1, row, cannon: queue[col - 1][row] };
+  }
+  if (col + 1 < qCols && queue[col + 1][row] && queue[col + 1][row].linkId === linkId) {
+    return { col: col + 1, row, cannon: queue[col + 1][row] };
+  }
+  return null;
+}
+
+function countFreeSlots() {
+  let n = 0;
+  for (let i = 0; i < maxSlots; i++) if (!slots[i]) n++;
+  return n;
+}
+function firstFreeSlot() {
+  for (let i = 0; i < maxSlots; i++) if (!slots[i]) return i;
+  return -1;
+}
+
+function uncoverColumn(col) {
+  const top = getTopCell(col);
+  if (top && top.cannon.mystery) {
+    top.cannon.mystery = false;
+    const p = cellCenter(col, top.row);
+    spawnSparkles(p.x, p.y, COL[top.cannon.color], 10);
+  }
+}
+
+function decrementIce() {
+  let shattered = false;
+  for (let c = 0; c < qCols; c++) {
+    for (let r = 0; r < qRows; r++) {
+      const cn = queue[c][r];
+      if (cn && cn.ice > 0) {
+        cn.ice--;
+        if (cn.ice === 0) {
+          shattered = true;
+          const p = cellCenter(c, r);
+          spawnSparkles(p.x, p.y, '#9be8ff', 14);
+        }
+      }
+    }
+  }
+  if (shattered) sfxIce();
+}
+
+// ============================================================
+// INTERACTION: Launching cannons & boosters
+// ============================================================
+function tryLaunchFromQueue(col) {
+  if (status !== 'play') return false;
+  const top = getTopCell(col);
+  if (!top) return false;
+  const cn = top.cannon;
+
+  if (cn.ice > 0) {
+    sfxError();
+    showHint(`Лёд растает через ${cn.ice} ${cn.ice === 1 ? 'пушку' : 'пушки'}`);
+    return false;
+  }
+
+  // Linked cannon handling
+  if (cn.linkId) {
+    const partner = findLinkedPartner(col, top.row, cn.linkId);
+    if (partner) {
+      const partnerTop = getTopCell(partner.col);
+      if (!partnerTop || partnerTop.row !== partner.row) {
+        sfxError();
+        showHint('Сначала освободи соседнюю пушку в связке!');
+        return false;
+      }
+      if (partner.cannon.ice > 0) {
+        sfxError();
+        showHint('Вторая пушка в связке ещё заморожена!');
+        return false;
+      }
+      if (countFreeSlots() < 2) {
+        sfxError();
+        showHint('Для связки нужно 2 свободных слота!');
+        return false;
+      }
+      launchSingle(col, top.row);
+      launchSingle(partner.col, partner.row);
+      sfxLaunch();
+      return true;
+    }
+  }
+
+  if (countFreeSlots() < 1) {
+    sfxError();
+    showHint('Нет свободных слотов! Нажми «+» или усилитель');
+    return false;
+  }
+  launchSingle(col, top.row);
+  sfxLaunch();
   return true;
 }
 
-function launch(cannon, fromXY) {
-  S.belt.push({ c: cannon, s: 0, last: 0, fx: fromXY[0], fy: fromXY[1], age: 0, recoil: 0 });
-  beep(520, 0.08, 'triangle', 0.06);
-  vibrate(8);
+function launchSingle(col, row) {
+  const cn = queue[col][row];
+  const si = firstFreeSlot();
+  if (!cn || si < 0) return;
+
+  queue[col][row] = null;
+  cn.mystery = false;
+  cn.linkId = 0;
+
+  const from = cellCenter(col, row);
+  const to = slotCenter(si);
+
+  // Reserve slot immediately so rapid taps don't collide
+  slots[si] = {
+    cannon: cn,
+    recoil: 0,
+    cd: 0.08,
+    arriving: 0.22,
+    fromX: from.x,
+    fromY: from.y,
+    bob: Math.random() * Math.PI * 2,
+    stuck: false,
+  };
+  uncoverColumn(col);
+  deadlockTimer = 0;
 }
 
-function tryFire(b, node) {
-  const hit = firstHit(node.side, node.k);
-  if (!hit) return;
-  const [x, y] = hit;
-  if (S.grid[y][x] !== b.c.color) return;
-  S.grid[y][x] = -b.c.color;
-  b.c.ammo--;
-  b.recoil = 1;
-  const [px, py] = beltXY(b.s);
-  const [tx, ty] = cellCenter(x, y);
-  const d = Math.hypot(tx - px, ty - py);
-  S.bullets.push({ x0: px, y0: py, cx: x, cy: y, t: 0, dur: Math.min(0.28, Math.max(0.05, d / 1500)), color: b.c.color });
-  beep(700 + Math.random() * 300, 0.04, 'square', 0.025);
-  if (b.c.ammo <= 0) {
-    b.dead = true;
-    burst(px, py, COL[b.c.color], 14, 1.4);
-    beep(300, 0.12, 'triangle', 0.05);
+function useExtraSlot() {
+  if (status !== 'play') return;
+  if (maxSlots >= MAX_SLOTS) {
+    showHint('Дополнительный слот уже открыт!');
+    return;
   }
+  maxSlots = MAX_SLOTS;
+  boosters.slot = 0;
+  deadlockTimer = 0;
+  sfxBooster();
+  const p = slotCenter(MAX_SLOTS - 1);
+  spawnSparkles(p.x, p.y, '#ffd93b', 18);
+  showHint('Открыт 7-й слот!');
 }
 
-function burst(x, y, color, n, power = 1) {
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, v = (60 + Math.random() * 180) * power;
-    S.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0, max: 0.4 + Math.random() * 0.4, color, size: 2 + Math.random() * Math.max(2, L.cell * 0.3) });
+function useFanBooster() {
+  if (status !== 'play') return;
+  if (boosters.fan <= 0) {
+    sfxError();
+    showHint('Усилитель закончился');
+    return;
   }
+  const { list } = getExposedMap();
+  if (!list.length) return;
+
+  boosters.fan--;
+  sfxBooster();
+  shakeTime = 0.25;
+
+  // Destroy up to 24 exposed front voxels (prioritizing colors blocking waiting cannons!)
+  const waitingColors = new Set();
+  for (let i = 0; i < maxSlots; i++) {
+    if (slots[i] && slots[i].stuck) waitingColors.add(slots[i].cannon.color);
+  }
+  // Sort so we carve out blocking layers first
+  const targets = list.slice(0, 26);
+  let destroyed = 0;
+  const colorUsed = {};
+  for (const v of targets) {
+    if (getV(v.x, v.y, v.z)) {
+      destroyVoxel(v.x, v.y, v.z, v.c, true);
+      colorUsed[v.c] = (colorUsed[v.c] || 0) + 1;
+      destroyed++;
+    }
+  }
+  // Keep total ammo mathematically consistent by deducting from matching active/queued cannons!
+  reconcileAmmo(colorUsed);
+  deadlockTimer = 0;
+  showHint(`Веер сдул ${destroyed} вокселей!`);
 }
 
-function freeSlot() { return S.slots.indexOf(null); }
+function usePickBooster() {
+  if (status !== 'play') return;
+  if (boosters.pick <= 0) {
+    sfxError();
+    showHint('Усилитель закончился');
+    return;
+  }
+  // Pick the most urgent color: waiting cannon in a slot, or most common exposed color
+  let targetColor = 0;
+  for (let i = 0; i < maxSlots; i++) {
+    if (slots[i] && slots[i].cannon.ammo > 0) {
+      if (slots[i].stuck) { targetColor = slots[i].cannon.color; break; }
+      if (!targetColor) targetColor = slots[i].cannon.color;
+    }
+  }
+  const { byColor } = getExposedMap();
+  if (!targetColor) {
+    let bestLen = 0;
+    for (const c of Object.keys(byColor)) {
+      if (byColor[c].length > bestLen) { bestLen = byColor[c].length; targetColor = +c; }
+    }
+  }
+  if (!targetColor) return;
 
-function update(dt) {
-  time += dt;
-  if (S.toast) { S.toast.t -= dt; if (S.toast.t <= 0) S.toast = null; }
+  boosters.pick--;
+  sfxBooster();
+  shakeTime = 0.22;
 
-  if (S.status === 'play') {
-    const P = S.path.length;
-    for (const b of S.belt) {
-      if (S.status !== 'play') break;
-      if (b.dead) continue;
-      b.age += dt;
-      b.recoil = Math.max(0, b.recoil - dt * 8);
-      b.s += S.speed * dt;
-      const node = Math.min(Math.floor(b.s), P);
-      while (b.last < node && !b.dead) {
-        b.last++;
-        if (b.last < P) { const n = S.path[b.last]; if (n.side) tryFire(b, n); }
+  // Blast up to 22 voxels of targetColor anywhere in the slab (peeling from front-right!)
+  let blasted = 0;
+  const maxBlast = 22;
+  for (let y = D - 1; y >= 0 && blasted < maxBlast; y--) {
+    for (let x = 0; x < W && blasted < maxBlast; x++) {
+      for (let z = H - 1; z >= 0 && blasted < maxBlast; z--) {
+        if (getV(x, y, z) === targetColor) {
+          destroyVoxel(x, y, z, targetColor, true);
+          blasted++;
+        }
       }
-      if (!b.dead && b.s >= P) {
-        b.done = true;
-        const i = freeSlot();
-        if (i >= 0) { S.slots[i] = b.c; beep(330, 0.08, 'triangle', 0.05); }
-        else { S.lostCannon = b.c; lose(); }
+    }
+  }
+  if (blasted > 0) {
+    reconcileAmmo({ [targetColor]: blasted });
+    deadlockTimer = 0;
+    showHint(`Прицел убрал ${blasted} блоков!`);
+  }
+}
+
+// Deduct booster-destroyed voxels from matching cannons (slots first, then queue) so total ammo stays exact
+function reconcileAmmo(colorUsed) {
+  for (const ck of Object.keys(colorUsed)) {
+    const color = +ck;
+    let left = colorUsed[ck];
+    // 1. Active slots
+    for (let i = 0; i < maxSlots && left > 0; i++) {
+      const s = slots[i];
+      if (s && s.cannon.color === color && s.cannon.ammo > 0) {
+        const take = Math.min(left, s.cannon.ammo);
+        s.cannon.ammo -= take;
+        left -= take;
+        if (s.cannon.ammo <= 0) finishSlot(i);
       }
     }
-    S.belt = S.belt.filter(b => !b.dead && !b.done);
-  }
-
-  for (const bl of S.bullets) {
-    bl.t += dt;
-    if (bl.t >= bl.dur && !bl.hit) {
-      bl.hit = true;
-      S.grid[bl.cy][bl.cx] = 0;
-      S.remaining--;
-      const [x, y] = cellCenter(bl.cx, bl.cy);
-      burst(x, y, COL[bl.color], 6);
+    // 2. Queue (bottom to top)
+    for (let r = qRows - 1; r >= 0 && left > 0; r--) {
+      for (let c = 0; c < qCols && left > 0; c++) {
+        const cn = queue[c][r];
+        if (cn && cn.color === color && cn.ammo > 0) {
+          const take = Math.min(left, cn.ammo);
+          cn.ammo -= take;
+          left -= take;
+          if (cn.ammo <= 0) {
+            queue[c][r] = null;
+            clearedCannons++;
+            uncoverColumn(c);
+          }
+        }
+      }
     }
   }
-  if (S.bullets.some(b => b.hit)) { S.bullets = S.bullets.filter(b => !b.hit); updateProgress(); }
-
-  for (const p of S.particles) {
-    p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.vx *= 0.98;
-  }
-  S.particles = S.particles.filter(p => p.life < p.max);
-
-  if (S.status === 'play' && S.remaining === 0 && S.bullets.length === 0) win();
-  if (S.status === 'win') {
-    S.winT += dt;
-    if (Math.random() < 0.5) {
-      S.particles.push({ x: Math.random() * VW, y: -10, vx: (Math.random() - 0.5) * 80, vy: 100 + Math.random() * 150, life: 0, max: 2.5, color: COL[1 + Math.floor(Math.random() * (COL.length - 1))], size: 5 + Math.random() * 5 });
-    }
-  }
+  if (remainingVoxels <= 0) triggerWin();
 }
 
-function win() {
-  S.status = 'win';
-  [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.18, 'triangle', 0.06), i * 110));
-  vibrate(40);
-  localStorage.setItem('cb_level', String(level + 1));
-  setTimeout(() => {
-    if (S.status !== 'win') return;
-    showOverlay('Отлично! 🎉', `Уровень ${level + 1} пройден`, [
-      { label: 'Дальше ▶', fn: () => loadLevel(level + 1) },
-    ]);
-  }, 900);
-}
+function destroyVoxel(x, y, z, color, big = false) {
+  setV(x, y, z, 0);
+  remainingVoxels--;
+  stars++;
 
-function lose() {
-  if (S.status !== 'play') return;
-  S.status = 'lose';
-  beep(200, 0.25, 'sawtooth', 0.05); setTimeout(() => beep(140, 0.35, 'sawtooth', 0.05), 200);
-  vibrate([30, 40, 30]);
-  const btns = [];
-  if (!S.continued) btns.push({ label: '+1 слот и продолжить', cls: 'alt', fn: continueGame });
-  btns.push({ label: 'Начать заново', fn: () => loadLevel(level) });
-  setTimeout(() => showOverlay('Нет места!', 'Пушке с зарядами некуда вернуться — все слоты заняты.', btns), 500);
-}
-
-function continueGame() {
-  S.continued = true;
-  S.slots.push(S.lostCannon || null);
-  S.lostCannon = null;
-  S.status = 'play';
-  computeLayout();
-  hideOverlay();
-}
-
-// ---------- Отрисовка ----------
-function rrect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-
-function drawCannon(x, y, size, color, ammo, ang, recoil = 0, alpha = 1) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
+  const pt = isoToScreen(x + 0.5, y + 0.5, z + 0.5);
   const hex = COL[color];
-  const s = size;
-  // ствол
+  const n = big ? 7 : 4;
+  for (let i = 0; i < n; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = (big ? 90 : 55) + Math.random() * 110;
+    particles.push({
+      x: pt.x + (Math.random() - 0.5) * 6,
+      y: pt.y + (Math.random() - 0.5) * 6,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 65 - Math.random() * 50,
+      size: 3 + Math.random() * 4.5,
+      color: i === 0 ? shadeHex(hex, 0.35) : hex,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+      cube: i < 2,
+    });
+  }
+}
+
+function spawnSparkles(x, y, color, count = 12) {
+  for (let i = 0; i < count; i++) {
+    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+    const spd = 45 + Math.random() * 85;
+    particles.push({
+      x, y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 20,
+      size: 3 + Math.random() * 4,
+      color,
+      life: 0.4 + Math.random() * 0.25,
+      maxLife: 0.65,
+      cube: false,
+    });
+  }
+}
+
+function finishSlot(i) {
+  const s = slots[i];
+  if (!s) return;
+  const p = slotCenter(i);
+  spawnSparkles(p.x, p.y, COL[s.cannon.color], 14);
+  slots[i] = null;
+  clearedCannons++;
+  sfxDone();
+  decrementIce();
+}
+
+// ============================================================
+// WIN / LOSE
+// ============================================================
+function triggerWin() {
+  if (status !== 'play') return;
+  status = 'win';
+  sfxWin();
+  level++;
+  try { localStorage.setItem('cbv_level', String(level)); } catch (e) {}
+  setTimeout(() => {
+    showOverlay(
+      'Уровень пройден!',
+      `Все блоки уничтожены!\nСобрано звёзд: ${stars} ★`,
+      [
+        { label: `Уровень ${level} →`, cls: '', onClick: () => buildLevel(level) },
+        { label: 'Переиграть', cls: 'alt', onClick: () => { level--; buildLevel(level); } },
+      ]
+    );
+  }, 420);
+}
+
+function triggerLose() {
+  if (status !== 'play') return;
+  status = 'lose';
+  sfxLose();
+  showOverlay(
+    'Слоты заполнены!',
+    'Ни одна пушка не может дотянуться до блоков своего цвета.\nИспользуй усилитель или попробуй снова.',
+    [
+      ...(maxSlots < MAX_SLOTS ? [{
+        label: '+1 слот (бесплатно)', cls: 'alt', onClick: () => {
+          status = 'play';
+          hideOverlay();
+          useExtraSlot();
+        }
+      }] : []),
+      { label: 'Заново', cls: '', onClick: () => buildLevel(level) },
+    ]
+  );
+}
+
+// ============================================================
+// SIMULATION STEP
+// ============================================================
+function step(dt) {
+  timeSec += dt;
+  zoomLerp += ((zoomedOut ? 1 : 0) - zoomLerp) * Math.min(1, dt * 8);
+  if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
+  // Update active slots & firing
+  let activeOccupied = 0;
+  let anyCanFire = false;
+  let anyInFlight = bullets.length > 0;
+
+  if (status === 'play') {
+    for (let i = 0; i < maxSlots; i++) {
+      const s = slots[i];
+      if (!s) continue;
+      activeOccupied++;
+      s.bob += dt * 4.5;
+      if (s.recoil > 0) s.recoil = Math.max(0, s.recoil - dt * 5);
+
+      if (s.arriving > 0) {
+        s.arriving = Math.max(0, s.arriving - dt);
+        anyCanFire = true;
+        continue;
+      }
+
+      if (s.cannon.ammo <= 0) {
+        finishSlot(i);
+        continue;
+      }
+
+      const target = findBestTarget(s.cannon.color, i);
+      s.stuck = !target;
+      if (target) {
+        anyCanFire = true;
+        s.cd -= dt;
+        if (s.cd <= 0) {
+          // Rapid satisfying stream!
+          s.cd = 0.068;
+          s.recoil = 1;
+          const from = slotCenter(i);
+          const to = isoToScreen(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+          // Reserve the voxel immediately via hit on arrival or instant visual lock?
+          // Better: shoot bullet targeting exact voxel; deduct voxel when hit or reserve it
+          setV(target.x, target.y, target.z, 0); // reserve so 2 bullets don't waste ammo on same voxel
+          s.cannon.ammo--;
+          remainingVoxels--;
+          stars++;
+
+          bullets.push({
+            fx: from.x - 8,
+            fy: from.y - 10,
+            tx: to.x,
+            ty: to.y,
+            vx: target.x,
+            vy: target.y,
+            vz: target.z,
+            color: s.cannon.color,
+            t: 0,
+            dur: 0.14 + Math.hypot(to.x - from.x, to.y - from.y) * 0.00028,
+            slotIdx: i,
+          });
+          if (s.cannon.ammo <= 0) {
+            // Wait slightly for final bullet visual feel, finish next tick
+          }
+        }
+      }
+    }
+
+    // Check win
+    if (remainingVoxels <= 0 && bullets.length === 0) {
+      for (let i = 0; i < maxSlots; i++) {
+        if (slots[i] && slots[i].cannon.ammo <= 0) finishSlot(i);
+      }
+      triggerWin();
+    }
+
+    // Check deadlock (all slots full, none can fire, no bullets flying)
+    if (activeOccupied >= maxSlots && !anyCanFire && !anyInFlight && remainingVoxels > 0) {
+      deadlockTimer += dt;
+      if (deadlockTimer > 1.1) triggerLose();
+    } else {
+      deadlockTimer = 0;
+    }
+  }
+
+  // Update bullets
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.t += dt / b.dur;
+    if (b.t >= 1) {
+      // Impact particles
+      const hex = COL[b.color];
+      const now = timeSec;
+      if (now - lastHitTime < 0.22) hitCombo++; else hitCombo = 0;
+      lastHitTime = now;
+      sfxHit(hitCombo);
+
+      for (let k = 0; k < 4; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 90;
+        particles.push({
+          x: b.tx,
+          y: b.ty,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 55,
+          size: 3 + Math.random() * 3.8,
+          color: k === 0 ? shadeHex(hex, 0.35) : hex,
+          life: 0.28 + Math.random() * 0.22,
+          maxLife: 0.5,
+          cube: k < 2,
+        });
+      }
+      bullets.splice(i, 1);
+    }
+  }
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 320 * dt;
+  }
+
+  // Update HUD counters live
+  const elC = document.getElementById('cntCannons');
+  const elS = document.getElementById('cntStars');
+  const elP = document.getElementById('progFill');
+  if (elC) elC.textContent = `${clearedCannons}/${totalCannons}`;
+  if (elS) elS.textContent = `${stars}`;
+  if (elP) {
+    const pct = totalVoxels > 0 ? ((totalVoxels - remainingVoxels) / totalVoxels) * 100 : 0;
+    elP.style.width = `${pct.toFixed(1)}%`;
+  }
+}
+
+// ============================================================
+// LAYOUT & ISOMETRIC PROJECTION
+// ============================================================
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let cw = 390, ch = 844, dpr = 1;
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  cw = window.innerWidth;
+  ch = window.innerHeight;
+  canvas.width = Math.round(cw * dpr);
+  canvas.height = Math.round(ch * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  computeLayout();
+}
+
+function computeLayout() {
+  const padX = Math.max(12, cw * 0.04);
+  const topSafe = 68;
+
+  // Bottom queue grid region
+  const gridMaxH = ch * 0.34;
+  const maxGridW = Math.min(cw - padX * 2, 460);
+  const tileSize = Math.floor(Math.min((maxGridW - (qCols - 1) * 5) / qCols, (gridMaxH - (qRows - 1) * 5) / qRows, 54));
+  const gap = 5;
+  const gridW = qCols * tileSize + (qCols - 1) * gap;
+  const gridH = qRows * tileSize + (qRows - 1) * gap;
+  const gridX = (cw - gridW) / 2;
+  const gridY = ch - gridH - Math.max(16, ch * 0.025);
+
+  // Boosters row right above the grid (aligned slightly right like screenshot #1)
+  const boostSize = Math.min(48, Math.max(40, tileSize * 0.96));
+  const boostGap = 10;
+  const boostY = gridY - boostSize - 14;
+  const boostTotalW = boostSize * 3 + boostGap * 2;
+  const boostX = (cw - boostTotalW) / 2;
+
+  // 3D Isometric Voxel Slab region (top half — fill generously like the original!)
+  const slabAvailH = boostY - topSafe - 86;
+  const slabAvailW = cw * 0.94;
+  const zoomScale = 1 - zoomLerp * 0.30;
+
+  // Isometric basis:
+  // x goes down-left, y goes down-right, z goes up
+  const spanIsoW = (W + D); // in halfW units
+  const spanIsoH = (W + D); // in halfH units
+  let halfW = Math.min(slabAvailW / (spanIsoW + 0.6), (slabAvailH * 0.78) / (spanIsoH * 0.54 + H * 0.76));
+  halfW = Math.max(9, halfW) * zoomScale;
+  const halfH = halfW * 0.54;
+  const voxelH = halfW * 0.78;
+
+  const slabCenterX = cw / 2;
+  const slabTotalH = (W + D) * halfH + H * voxelH;
+  const originX = slabCenterX + (W - D) * halfW * 0.5;
+  const originY = topSafe + H * voxelH + Math.max(8, (slabAvailH - slabTotalH) * 0.48);
+
+  // Diagonal firing slots strictly parallel to the FRONT-RIGHT face:
+  // Bottom corner (W, D, 0) -> Right corner (0, D, 0), shifted cleanly below the face!
+  const botX = originX + (D - W) * halfW;
+  const botY = originY + (W + D) * halfH;
+  const rightX = originX + D * halfW;
+  const rightY = originY + D * halfH;
+
+  // Push slots comfortably down-right away from the voxel slab (zero overlap!)
+  const gapDown = Math.max(38, halfH * 2.8 + 18) * (1 - zoomLerp * 0.15);
+  const gapRight = halfW * 0.35;
+  let slotStartX = botX + gapRight - halfW * 0.8;
+  let slotStartY = botY + gapDown;
+  let slotEndX = rightX + gapRight + halfW * 0.35;
+  let slotEndY = rightY + gapDown;
+
+  // Keep slots clamped horizontally inside screen margins
+  const marginX = 28;
+  if (slotStartX < marginX) {
+    const dx = marginX - slotStartX;
+    slotStartX += dx;
+  }
+  if (slotEndX > cw - marginX) {
+    const dx = slotEndX - (cw - marginX);
+    slotEndX -= dx;
+  }
+
+  // Keep the lowest slot nicely above the boosters row
+  const maxAllowedSlotY = boostY - 34;
+  if (slotStartY > maxAllowedSlotY) {
+    const shift = slotStartY - maxAllowedSlotY;
+    slotStartY -= shift;
+    slotEndY -= shift;
+    // Also shift slab up slightly so the clearance stays wide!
+    layout = { halfW, halfH, voxelH, originX, originY: originY - shift * 0.92 };
+  } else {
+    // Center the pair (slab + slots) vertically inside the space above boosters
+    const spare = maxAllowedSlotY - slotStartY;
+    const nudge = spare * 0.36;
+    slotStartY += nudge;
+    slotEndY += nudge;
+    layout = { halfW, halfH, voxelH, originX, originY: originY + nudge * 0.55 };
+  }
+
+  const slotLen = Math.hypot(slotEndX - slotStartX, slotEndY - slotStartY);
+  layout = {
+    ...layout,
+    gridX, gridY, gridW, gridH, tileSize, gap,
+    boostX, boostY, boostSize, boostGap,
+    slotStartX, slotStartY, slotEndX, slotEndY,
+    slotLen,
+    slotSize: Math.min(48, Math.max(32, slotLen / 6.1)),
+  };
+}
+
+function isoToScreen(x, y, z) {
+  return {
+    x: layout.originX + (y - x) * layout.halfW,
+    y: layout.originY + (x + y) * layout.halfH - z * layout.voxelH,
+  };
+}
+
+function slotCenter(i) {
+  const count = MAX_SLOTS;
+  const t = count > 1 ? i / (count - 1) : 0.5;
+  return {
+    x: layout.slotStartX + (layout.slotEndX - layout.slotStartX) * t,
+    y: layout.slotStartY + (layout.slotEndY - layout.slotStartY) * t,
+  };
+}
+
+function cellCenter(c, r) {
+  return {
+    x: layout.gridX + c * (layout.tileSize + layout.gap) + layout.tileSize / 2,
+    y: layout.gridY + r * (layout.tileSize + layout.gap) + layout.tileSize / 2,
+  };
+}
+
+// ============================================================
+// RENDERING
+// ============================================================
+function drawRoundedRect(x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function drawOutlinedText(txt, x, y, size, fill = '#fff', stroke = '#1f163f', lw = 4) {
+  ctx.font = `900 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = stroke;
+  ctx.strokeText(txt, x, y);
+  ctx.fillStyle = fill;
+  ctx.fillText(txt, x, y);
+}
+
+// Draw cute chubby 3D pig/cat-style cannon character (faithful to screenshots!)
+function drawCannonMascot(x, y, size, colorIdx, ammo, opts = {}) {
+  const s = getShades(colorIdx);
+  const scale = size / 44;
   ctx.save();
-  ctx.rotate(ang);
-  const bl = s * 0.62 - recoil * s * 0.15;
-  ctx.fillStyle = shade(hex, -0.45);
-  rrect(0, -s * 0.15, bl, s * 0.3, s * 0.08); ctx.fill();
-  ctx.fillStyle = shade(hex, -0.25);
-  rrect(bl - s * 0.1, -s * 0.19, s * 0.14, s * 0.38, s * 0.05); ctx.fill();
+  ctx.translate(x, y);
+  if (opts.recoil) {
+    ctx.translate(opts.recoil * 4 * scale, opts.recoil * 2.5 * scale);
+  }
+  ctx.scale(scale, scale);
+
+  const facingSlab = !!opts.facingSlab;
+
+  if (facingSlab) {
+    // 3/4 view pointing up-left toward the voxel cube
+    // Shadow
+    ctx.fillStyle = 'rgba(18,12,48,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(2, 13, 18, 7, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stubby feet
+    ctx.fillStyle = s.dark;
+    ctx.beginPath();
+    ctx.arc(-10, 11, 4.5, 0, Math.PI * 2);
+    ctx.arc(0, 13, 4.5, 0, Math.PI * 2);
+    ctx.arc(11, 9, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Barrel / snout pointing up-left
+    ctx.save();
+    ctx.translate(-12, -5);
+    ctx.rotate(-0.55);
+    ctx.fillStyle = s.left;
+    drawRoundedRect(-12, -7, 15, 14, 5);
+    ctx.fill();
+    ctx.fillStyle = '#1b1433';
+    ctx.beginPath();
+    ctx.ellipse(-11, 0, 3.2, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Rounded body
+    const grad = ctx.createRadialGradient(-4, -9, 2, 0, 0, 22);
+    grad.addColorStop(0, s.hi);
+    grad.addColorStop(0.55, s.base);
+    grad.addColorStop(1, s.left);
+    ctx.fillStyle = grad;
+    drawRoundedRect(-16, -13, 33, 25, 12);
+    ctx.fill();
+
+    // Tiny ears on top
+    ctx.fillStyle = s.base;
+    ctx.beginPath();
+    ctx.moveTo(-4, -12); ctx.lineTo(-9, -20); ctx.lineTo(1, -14); ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -13); ctx.lineTo(12, -21); ctx.lineTo(13, -11); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = s.top;
+    ctx.beginPath();
+    ctx.arc(-5, -14, 2, 0, Math.PI * 2);
+    ctx.arc(10, -15, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gloss highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(3, -8, 8, 3.5, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle dark border
+    ctx.strokeStyle = 'rgba(20,12,42,0.32)';
+    ctx.lineWidth = 1.6;
+    drawRoundedRect(-16, -13, 33, 25, 12);
+    ctx.stroke();
+
+    // Ammo number badge
+    if (ammo != null && ammo > 0) {
+      drawOutlinedText(String(ammo), 1, 1, ammo >= 100 ? 13 : 15, '#fff', '#1d143d', 4.5);
+    }
+  } else {
+    // Queue grid top-down/front icon inside white tray
+    // Small barrel peeking upward
+    ctx.fillStyle = s.left;
+    drawRoundedRect(-7, -18, 14, 10, 4);
+    ctx.fill();
+    ctx.fillStyle = s.dark;
+    ctx.fillRect(-4, -17, 8, 3);
+
+    // Body bottom shadow (3D thickness)
+    ctx.fillStyle = s.left;
+    drawRoundedRect(-15, -8, 30, 22, 8);
+    ctx.fill();
+
+    // Body main face
+    const g2 = ctx.createLinearGradient(0, -13, 0, 10);
+    g2.addColorStop(0, s.hi);
+    g2.addColorStop(0.5, s.base);
+    g2.addColorStop(1, s.right);
+    ctx.fillStyle = g2;
+    drawRoundedRect(-15, -13, 30, 22, 8);
+    ctx.fill();
+
+    // Tiny ears
+    ctx.fillStyle = s.base;
+    ctx.beginPath();
+    ctx.moveTo(-12, -11); ctx.lineTo(-14, -17); ctx.lineTo(-6, -12); ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(12, -11); ctx.lineTo(14, -17); ctx.lineTo(6, -12); ctx.closePath();
+    ctx.fill();
+
+    // Glossy top sheen
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    drawRoundedRect(-11, -10, 22, 6, 3);
+    ctx.fill();
+
+    if (opts.unlocked && ammo != null) {
+      drawOutlinedText(String(ammo), 0, 0, ammo >= 100 ? 11 : 13, '#fff', '#1d143d', 3.5);
+    }
+  }
   ctx.restore();
-  // корпус
-  ctx.fillStyle = 'rgba(0,0,0,.3)';
-  rrect(-s / 2, -s / 2 + s * 0.08, s, s, s * 0.28); ctx.fill();
-  ctx.fillStyle = shade(hex, -0.3);
-  rrect(-s / 2, -s / 2, s, s, s * 0.28); ctx.fill();
-  ctx.fillStyle = hex;
-  rrect(-s / 2 + s * 0.06, -s / 2 + s * 0.04, s * 0.88, s * 0.84, s * 0.24); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.28)';
-  rrect(-s / 2 + s * 0.14, -s / 2 + s * 0.1, s * 0.72, s * 0.22, s * 0.11); ctx.fill();
-  // число
-  ctx.font = `900 ${Math.round(s * 0.44)}px system-ui, sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.lineWidth = Math.max(2, s * 0.09); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineJoin = 'round';
-  ctx.strokeText(String(ammo), 0, s * 0.04);
-  ctx.fillStyle = '#fff';
-  ctx.fillText(String(ammo), 0, s * 0.04);
-  ctx.restore();
+}
+
+function drawVoxelSlab() {
+  const { halfW, halfH, voxelH } = layout;
+
+  // Soft shadow pedestal under slab
+  const bot = isoToScreen(W, D, 0);
+  const left = isoToScreen(W, 0, 0);
+  const right = isoToScreen(0, D, 0);
+  const top = isoToScreen(0, 0, 0);
+  ctx.fillStyle = 'rgba(15,10,40,0.34)';
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y + 10);
+  ctx.lineTo(right.x + 8, right.y + 14);
+  ctx.lineTo(bot.x, bot.y + 18);
+  ctx.lineTo(left.x - 8, left.y + 14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Back-to-front painter's order: ascending (x + y), then ascending z
+  const maxSum = W + D - 2;
+  ctx.lineWidth = Math.max(0.45, Math.min(1.0, halfW * 0.055));
+
+  for (let sum = 0; sum <= maxSum; sum++) {
+    const xStart = Math.max(0, sum - (D - 1));
+    const xEnd = Math.min(W - 1, sum);
+    for (let x = xStart; x <= xEnd; x++) {
+      const y = sum - x;
+      for (let z = 0; z < H; z++) {
+        const c = getV(x, y, z);
+        if (!c) continue;
+
+        // Visible-face culling
+        const showTop = z === H - 1 || !getV(x, y, z + 1);
+        const showLeft = x === W - 1 || !getV(x + 1, y, z);
+        const showRight = y === D - 1 || !getV(x, y + 1, z);
+        if (!showTop && !showLeft && !showRight) continue;
+
+        const sh = getShades(c);
+        const p = isoToScreen(x, y, z);
+        const px = p.x, py = p.y;
+        const pyTop = py - voxelH;
+
+        // Top face
+        if (showTop) {
+          ctx.fillStyle = sh.top;
+          ctx.beginPath();
+          ctx.moveTo(px, pyTop);
+          ctx.lineTo(px + halfW, pyTop + halfH);
+          ctx.lineTo(px, pyTop + halfH * 2);
+          ctx.lineTo(px - halfW, pyTop + halfH);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+          ctx.stroke();
+        }
+
+        // Front-left face (+x)
+        if (showLeft) {
+          ctx.fillStyle = sh.left;
+          ctx.beginPath();
+          ctx.moveTo(px - halfW, pyTop + halfH);
+          ctx.lineTo(px, pyTop + halfH * 2);
+          ctx.lineTo(px, py + halfH * 2);
+          ctx.lineTo(px - halfW, py + halfH);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+          ctx.stroke();
+        }
+
+        // Front-right face (+y, facing the cannons!)
+        if (showRight) {
+          ctx.fillStyle = sh.right;
+          ctx.beginPath();
+          ctx.moveTo(px, pyTop + halfH * 2);
+          ctx.lineTo(px + halfW, pyTop + halfH);
+          ctx.lineTo(px + halfW, py + halfH);
+          ctx.lineTo(px, py + halfH * 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+          ctx.stroke();
+        }
+      }
+    }
+  }
+}
+
+function drawFiringSlots() {
+  const angle = Math.atan2(layout.slotEndY - layout.slotStartY, layout.slotEndX - layout.slotStartX);
+  const slotW = layout.slotSize * 0.96;
+  const slotH = layout.slotSize * 0.68;
+
+  // Empty slot trays first
+  for (let i = 0; i < MAX_SLOTS; i++) {
+    const pt = slotCenter(i);
+    const isLockedExtra = i >= maxSlots;
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+    ctx.rotate(angle);
+    if (isLockedExtra) {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2.2;
+      drawRoundedRect(-slotW / 2, -slotH / 2, slotW, slotH, 9);
+      ctx.fill(); ctx.stroke();
+      ctx.rotate(-angle);
+      drawOutlinedText('+', 0, 1, 22, '#fff', '#2c2559', 4);
+    } else {
+      ctx.fillStyle = 'rgba(20,14,52,0.34)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(-slotW / 2, -slotH / 2, slotW, slotH, 9);
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Active cannons in slots (back-to-front right-to-left)
+  for (let i = 0; i < maxSlots; i++) {
+    const s = slots[i];
+    if (!s) continue;
+    const to = slotCenter(i);
+    let drawX = to.x, drawY = to.y - 6;
+    if (s.arriving > 0) {
+      const p = 1 - s.arriving / 0.22;
+      const ease = 1 - Math.pow(1 - p, 3);
+      drawX = s.fromX + (to.x - s.fromX) * ease;
+      drawY = s.fromY + (to.y - 6 - s.fromY) * ease - Math.sin(p * Math.PI) * 32;
+    } else {
+      drawY += Math.sin(s.bob) * (s.stuck ? 0.6 : 1.5);
+    }
+    drawCannonMascot(drawX, drawY, layout.slotSize * 1.05, s.cannon.color, s.cannon.ammo, {
+      facingSlab: true,
+      recoil: s.recoil,
+    });
+    // Tiny indicator if waiting for its color to be exposed
+    if (s.stuck && s.arriving <= 0) {
+      ctx.fillStyle = 'rgba(255,217,59,0.92)';
+      ctx.beginPath();
+      ctx.arc(drawX + 14, drawY - 14, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawBoosters() {
+  const { boostX, boostY, boostSize, boostGap } = layout;
+  const items = [
+    { id: 'fan', label: 'Веер', icon: '🌀', count: boosters.fan, locked: false, col: '#5ec9ff' },
+    { id: 'pick', label: 'Прицел', icon: '🎯', count: boosters.pick, locked: false, col: '#ffd93b' },
+    { id: 'slot', label: '+Слот', icon: '➕', count: maxSlots < MAX_SLOTS ? 1 : 0, locked: maxSlots >= MAX_SLOTS, col: '#a2ff70' },
+  ];
+
+  items.forEach((b, i) => {
+    const x = boostX + i * (boostSize + boostGap);
+    const y = boostY;
+    ctx.save();
+    // Base card
+    ctx.fillStyle = b.locked || b.count <= 0 ? 'rgba(220,218,245,0.45)' : 'rgba(255,255,255,0.95)';
+    ctx.shadowColor = 'rgba(15,10,45,0.35)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    drawRoundedRect(x, y, boostSize, boostSize, 13);
+    ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = b.locked || b.count <= 0 ? 'rgba(255,255,255,0.35)' : b.col;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.font = `${Math.round(boostSize * 0.48)}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = b.locked || b.count <= 0 ? 0.45 : 1;
+    ctx.fillText(b.icon, x + boostSize / 2, y + boostSize / 2 + 1);
+    ctx.globalAlpha = 1;
+
+    // Count badge
+    if (!b.locked && b.count > 0) {
+      const bx = x + boostSize - 6, by = y + boostSize - 6;
+      ctx.fillStyle = '#2d9bff';
+      ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 11px system-ui';
+      ctx.fillText(String(b.count), bx, by + 0.5);
+    }
+    ctx.restore();
+  });
+}
+
+function drawQueueGrid() {
+  const { gridX, gridY, tileSize, gap } = layout;
+  const exposed = getExposedMap().byColor;
+
+  // Draw white trays first
+  for (let r = 0; r < qRows; r++) {
+    for (let c = 0; c < qCols; c++) {
+      const x = gridX + c * (tileSize + gap);
+      const y = gridY + r * (tileSize + gap);
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      drawRoundedRect(x, y + 3, tileSize, tileSize, 9);
+      ctx.fillStyle = 'rgba(20,14,55,0.28)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.97)';
+      drawRoundedRect(x, y, tileSize, tileSize, 9);
+      ctx.fill();
+    }
+  }
+
+  // Draw cannons inside trays
+  const drawnLinks = new Set();
+  for (let r = 0; r < qRows; r++) {
+    for (let c = 0; c < qCols; c++) {
+      const cn = queue[c][r];
+      if (!cn) continue;
+      const top = getTopCell(c);
+      const unlocked = top && top.row === r;
+      const p = cellCenter(c, r);
+      const x = gridX + c * (tileSize + gap);
+      const y = gridY + r * (tileSize + gap);
+
+      // Subtle glow ring if unlocked AND its color is currently exposed on slab!
+      if (unlocked && !cn.ice && exposed[cn.color] && exposed[cn.color].length > 0 && countFreeSlots() > 0) {
+        const pulse = 0.55 + Math.sin(timeSec * 5 + c) * 0.25;
+        ctx.strokeStyle = `rgba(82, 229, 82, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 3;
+        drawRoundedRect(x - 1, y - 1, tileSize + 2, tileSize + 2, 10);
+        ctx.stroke();
+      }
+
+      if (cn.mystery) {
+        // Mystery '?' tile
+        ctx.fillStyle = '#e8e6f7';
+        drawRoundedRect(x + 4, y + 4, tileSize - 8, tileSize - 8, 7);
+        ctx.fill();
+        drawOutlinedText('?', p.x, p.y + 1, Math.round(tileSize * 0.52), '#fff', '#2c2559', 4);
+      } else {
+        ctx.save();
+        if (!unlocked) ctx.globalAlpha = 0.88;
+        drawCannonMascot(p.x, p.y + 2, tileSize * 0.94, cn.color, cn.ammo, {
+          facingSlab: false,
+          unlocked: unlocked || cn.ice > 0,
+        });
+        ctx.restore();
+      }
+
+      // Ice overlay
+      if (cn.ice > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(130, 218, 255, 0.58)';
+        drawRoundedRect(x + 2, y + 2, tileSize - 4, tileSize - 4, 8);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Diagonal ice shine
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + 4); ctx.lineTo(x + 18, y + 4);
+        ctx.lineTo(x + 6, y + 18); ctx.closePath();
+        ctx.fill();
+        drawOutlinedText(String(cn.ice), p.x, p.y + 1, Math.round(tileSize * 0.42), '#fff', '#15599e', 4);
+        ctx.restore();
+      }
+
+      // Linked connector bracket (drawn once per pair)
+      if (cn.linkId && !drawnLinks.has(cn.linkId)) {
+        const partner = findLinkedPartner(c, r, cn.linkId);
+        if (partner && partner.col > c) {
+          drawnLinks.add(cn.linkId);
+          ctx.save();
+          ctx.strokeStyle = '#ff9d2e';
+          ctx.lineWidth = 4;
+          drawRoundedRect(x + 1, y + 1, tileSize * 2 + gap - 2, tileSize - 2, 10);
+          ctx.stroke();
+          // Gold bridge bar in center
+          ctx.fillStyle = '#ffd93b';
+          drawRoundedRect(x + tileSize - 3, y + tileSize / 2 - 5, gap + 6, 10, 4);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+  }
+}
+
+function drawBulletsAndParticles() {
+  // Dotted glossy sphere pellets
+  for (const b of bullets) {
+    const t = Math.min(1, b.t);
+    const x = b.fx + (b.tx - b.fx) * t;
+    const y = b.fy + (b.ty - b.fy) * t - Math.sin(t * Math.PI) * 14;
+    const hex = COL[b.color];
+
+    // Faint dotted trail
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.arc(x - (b.tx - b.fx) * 0.08, y - (b.ty - b.fy) * 0.08, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Main pellet sphere
+    ctx.fillStyle = hex;
+    ctx.beginPath();
+    ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath();
+    ctx.arc(x - 1.6, y - 1.6, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Paint splatter & mini falling cube particles
+  for (const p of particles) {
+    const a = Math.max(0, p.life / p.maxLife);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    if (p.cube) {
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 function render() {
-  ctx.clearRect(0, 0, VW, VH);
-  hits = [];
-  const c = L.cell;
+  ctx.clearRect(0, 0, cw, ch);
+  computeLayout();
 
-  // конвейер
-  const l = L.bx - L.m, t = L.by - L.m, w = L.bw + 2 * L.m, h = L.bh + 2 * L.m;
-  ctx.lineWidth = L.m * 1.05;
-  ctx.strokeStyle = '#141833';
-  rrect(l, t, w, h, L.m * 0.5); ctx.stroke();
-  ctx.lineWidth = L.m * 0.82;
-  ctx.strokeStyle = '#2a3168';
-  rrect(l, t, w, h, L.m * 0.5); ctx.stroke();
   ctx.save();
-  ctx.setLineDash([4, 12]);
-  ctx.lineDashOffset = -time * S.speed * c * 0.6;
-  ctx.lineWidth = L.m * 0.55;
-  ctx.strokeStyle = 'rgba(255,255,255,.07)';
-  rrect(l, t, w, h, L.m * 0.5); ctx.stroke();
+  if (shakeTime > 0) {
+    const mag = shakeTime * 16;
+    ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+  }
+
+  drawVoxelSlab();
+  drawFiringSlots();
+  drawBulletsAndParticles();
+  drawBoosters();
+  drawQueueGrid();
+
   ctx.restore();
-
-  // подложка поля
-  ctx.fillStyle = 'rgba(0,0,0,.25)';
-  rrect(L.bx - 4, L.by - 4, L.bw + 8, L.bh + 8, 8); ctx.fill();
-
-  // пиксели
-  const gap = c >= 10 ? 1 : 0;
-  for (let y = 0; y < S.H; y++) for (let x = 0; x < S.W; x++) {
-    const v = S.grid[y][x];
-    if (!v) continue;
-    const col = COL[Math.abs(v)];
-    const px = L.bx + x * c, py = L.by + y * c;
-    ctx.fillStyle = col;
-    ctx.fillRect(px + gap, py + gap, c - gap * 2, c - gap * 2);
-    if (c >= 8) {
-      ctx.fillStyle = 'rgba(255,255,255,.22)';
-      ctx.fillRect(px + gap, py + gap, c - gap * 2, Math.max(1, c * 0.18));
-      ctx.fillStyle = 'rgba(0,0,0,.18)';
-      ctx.fillRect(px + gap, py + c - gap - Math.max(1, c * 0.16), c - gap * 2, Math.max(1, c * 0.16));
-    }
-    if (v < 0) { ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fillRect(px, py, c, c); }
-  }
-
-  // счётчик конвейера
-  const [sx, sy] = nodeXY(0);
-  ctx.font = `800 ${Math.round(L.m * 0.42)}px system-ui, sans-serif`;
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = S.belt.length >= BELT_CAP ? '#ff7676' : 'rgba(255,255,255,.55)';
-  ctx.fillText(`${S.belt.length}/${BELT_CAP}`, sx + L.m * 0.6, sy + L.m * 0.02);
-
-  // пушки на конвейере
-  const bs = L.m * 0.9;
-  for (const b of S.belt) {
-    let [x, y] = beltXY(b.s);
-    const k = Math.min(1, b.age / 0.15);
-    if (k < 1) { const e = 1 - Math.pow(1 - k, 3); x = b.fx + (x - b.fx) * e; y = b.fy + (y - b.fy) * e; }
-    drawCannon(x, y, bs, b.c.color, b.c.ammo, beltAngle(b.s), b.recoil);
-  }
-
-  // снаряды
-  for (const bl of S.bullets) {
-    const [tx, ty] = cellCenter(bl.cx, bl.cy);
-    const k = Math.min(1, bl.t / bl.dur);
-    const x = bl.x0 + (tx - bl.x0) * k, y = bl.y0 + (ty - bl.y0) * k;
-    const r = Math.max(3, c * 0.3);
-    ctx.fillStyle = shade(COL[bl.color], -0.4);
-    ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = COL[bl.color];
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // слоты
-  const u = L.unit, n = S.slots.length, sg = 8;
-  const slotW = Math.min(u, (VW - 20 - (n - 1) * sg) / n);
-  let x0 = (VW - (n * slotW + (n - 1) * sg)) / 2;
-  const slotY = L.slotsY;
-  for (let i = 0; i < n; i++) {
-    const x = x0 + i * (slotW + sg);
-    ctx.fillStyle = 'rgba(0,0,0,.28)';
-    rrect(x, slotY, slotW, slotW, slotW * 0.25); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 2;
-    rrect(x + 1, slotY + 1, slotW - 2, slotW - 2, slotW * 0.25); ctx.stroke();
-    const cn = S.slots[i];
-    if (cn) {
-      drawCannon(x + slotW / 2, slotY + slotW / 2, slotW * 0.8, cn.color, cn.ammo, -Math.PI / 2);
-      hits.push({ x, y: slotY, w: slotW, h: slotW, kind: 'slot', i, cx: x + slotW / 2, cy: slotY + slotW / 2 });
-    }
-  }
-
-  // очереди
-  const nl = S.lanes.length;
-  const laneW = Math.min(VW / nl, u * 1.9);
-  const lx0 = (VW - laneW * nl) / 2;
-  const top = L.lanesY;
-  ctx.fillStyle = 'rgba(255,255,255,.04)';
-  for (let j = 0; j < nl; j++) {
-    rrect(lx0 + j * laneW + 4, top - 4, laneW - 8, VH - top + 20, 14); ctx.fill();
-  }
-  for (let j = 0; j < nl; j++) {
-    const lane = S.lanes[j];
-    const cx = lx0 + j * laneW + laneW / 2;
-    let y = top + 4;
-    for (let k = 0; k < Math.min(3, lane.length); k++) {
-      const sz = k === 0 ? u * 0.95 : u * 0.72;
-      const cy = y + sz / 2;
-      drawCannon(cx, cy, sz, lane[k].color, lane[k].ammo, -Math.PI / 2, 0, k === 0 ? 1 : 0.55);
-      if (k === 0) hits.push({ x: cx - laneW / 2, y: y - 6, w: laneW, h: sz + 12, kind: 'lane', i: j, cx, cy });
-      y += sz + 6;
-    }
-    if (lane.length > 3) {
-      ctx.font = `700 ${Math.round(u * 0.28)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(255,255,255,.5)';
-      ctx.fillText(`+${lane.length - 3}`, cx, y - 2);
-    }
-  }
-
-  // частицы
-  for (const p of S.particles) {
-    ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
-    ctx.fillStyle = p.color;
-    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-  }
-  ctx.globalAlpha = 1;
-
-  // тост
-  if (S.toast) {
-    const a = Math.min(1, S.toast.t * 3);
-    ctx.globalAlpha = a;
-    ctx.font = `900 ${Math.round(Math.min(30, VW * 0.07))}px system-ui, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineJoin = 'round';
-    const ty = L.by + L.bh / 2;
-    ctx.strokeText(S.toast.text, VW / 2, ty);
-    ctx.fillStyle = '#fff'; ctx.fillText(S.toast.text, VW / 2, ty);
-    ctx.globalAlpha = 1;
-  }
 }
 
-// ---------- Ввод ----------
-canvas.addEventListener('pointerdown', e => {
-  if (!S || S.status !== 'play') return;
-  const x = e.clientX, y = e.clientY;
-  for (const h of hits) {
-    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
-      if (!canLaunch()) return;
-      if (h.kind === 'lane') {
-        const cn = S.lanes[h.i].shift();
-        if (cn) launch(cn, [h.cx, h.cy]);
-      } else {
-        const cn = S.slots[h.i];
-        if (cn) { S.slots[h.i] = null; launch(cn, [h.cx, h.cy]); }
-      }
+// ============================================================
+// INPUT HANDLING
+// ============================================================
+function onPointerDown(e) {
+  ensureAudio();
+  if (status !== 'play') return;
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left;
+  const py = e.clientY - rect.top;
+
+  // 1. Extra '+' slot check
+  if (maxSlots < MAX_SLOTS) {
+    const sp = slotCenter(MAX_SLOTS - 1);
+    if (Math.hypot(px - sp.x, py - sp.y) <= layout.slotSize * 0.72) {
+      useExtraSlot();
       return;
     }
   }
-});
 
-$('btnRestart').addEventListener('click', () => {
-  if (S.status === 'win') return;
-  loadLevel(level);
-});
-function syncSoundBtn() { $('btnSound').textContent = soundOn ? '🔊' : '🔇'; }
-$('btnSound').addEventListener('click', () => {
-  soundOn = !soundOn; localStorage.setItem('cb_sound', soundOn ? '1' : '0'); syncSoundBtn();
-});
-syncSoundBtn();
-
-// ---------- Оверлей ----------
-function showOverlay(title, text, buttons) {
-  $('ovTitle').textContent = title;
-  $('ovText').textContent = text;
-  const box = $('ovBtns'); box.innerHTML = '';
-  for (const b of buttons) {
-    const el = document.createElement('button');
-    el.textContent = b.label; if (b.cls) el.className = b.cls;
-    el.addEventListener('click', b.fn);
-    box.appendChild(el);
+  // 2. Booster buttons
+  const { boostX, boostY, boostSize, boostGap } = layout;
+  if (py >= boostY && py <= boostY + boostSize) {
+    for (let i = 0; i < 3; i++) {
+      const bx = boostX + i * (boostSize + boostGap);
+      if (px >= bx && px <= bx + boostSize) {
+        if (i === 0) useFanBooster();
+        else if (i === 1) usePickBooster();
+        else useExtraSlot();
+        return;
+      }
+    }
   }
-  $('overlay').classList.remove('hidden');
-}
-function hideOverlay() { $('overlay').classList.add('hidden'); }
 
-// ---------- Цикл ----------
-window.addEventListener('resize', resize);
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  update(dt);
+  // 3. Queue grid taps (allow tapping any cell in a column to launch its accessible top cannon,
+  // or exact top cell for ice/link feedback)
+  const { gridX, gridY, tileSize, gap } = layout;
+  if (px >= gridX - 4 && px <= gridX + layout.gridW + 4 && py >= gridY - 4 && py <= gridY + layout.gridH + 4) {
+    const col = Math.floor((px - gridX) / (tileSize + gap));
+    const row = Math.floor((py - gridY) / (tileSize + gap));
+    if (col >= 0 && col < qCols && row >= 0 && row < qRows) {
+      tryLaunchFromQueue(col);
+      return;
+    }
+  }
+}
+
+// ============================================================
+// UI HELPERS
+// ============================================================
+let hintTimer = null;
+function showHint(text) {
+  const el = document.getElementById('hintBanner');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => el.classList.add('hidden'), 2000);
+}
+function hideHint() {
+  const el = document.getElementById('hintBanner');
+  if (el) el.classList.add('hidden');
+}
+
+function updateHud(artName) {
+  const l = document.getElementById('lvlLabel');
+  if (l) l.textContent = `Ур. ${level}${artName ? ' · ' + artName : ''}`;
+  const b = document.getElementById('btnSound');
+  if (b) b.textContent = soundOn ? '🔊' : '🔇';
+}
+
+function showOverlay(title, text, buttons) {
+  document.getElementById('ovTitle').textContent = title;
+  document.getElementById('ovText').textContent = text;
+  const wrap = document.getElementById('ovBtns');
+  wrap.innerHTML = '';
+  for (const cfg of buttons) {
+    const btn = document.createElement('button');
+    btn.textContent = cfg.label;
+    if (cfg.cls) btn.className = cfg.cls;
+    btn.addEventListener('click', () => { ensureAudio(); cfg.onClick(); });
+    wrap.appendChild(btn);
+  }
+  document.getElementById('overlay').classList.remove('hidden');
+}
+function hideOverlay() {
+  document.getElementById('overlay').classList.add('hidden');
+}
+
+// ============================================================
+// MAIN LOOP & BOOT
+// ============================================================
+function loop(ts) {
+  if (!lastFrame) lastFrame = ts;
+  const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrame) / 1000));
+  lastFrame = ts;
+  step(dt);
   render();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 }
-loadLevel(level);
-requestAnimationFrame(frame);
 
-// для отладки
-window.__cb = { get S() { return S; }, loadLevel, tick: dt => update(dt) };
+canvas.addEventListener('pointerdown', onPointerDown);
+window.addEventListener('resize', resize);
+
+document.getElementById('btnRestart').addEventListener('click', () => { ensureAudio(); buildLevel(level); });
+document.getElementById('btnSound').addEventListener('click', () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('cbv_sound', soundOn ? '1' : '0'); } catch (e) {}
+  updateHud();
+});
+document.getElementById('btnZoom').addEventListener('click', (e) => {
+  zoomedOut = !zoomedOut;
+  e.currentTarget.classList.toggle('active', zoomedOut);
+});
+
+resize();
+buildLevel(level);
+requestAnimationFrame(loop);
+
 })();
