@@ -490,26 +490,30 @@ function buildSkyscraperGrid(rawGrid, targetW = 32, targetD = 52, seed = 1) {
     out.push(scaledW[sr]);
   }
 
-  // Break up any overly wide (>5 cols) monochrome ground bars in the front 8 rows with decorative mosaic accents
-  // so every level starts with colorful vertical stripes across the firing wall like the original!
-  if (paletteUsed.length >= 3) {
-    for (let r = Math.max(0, out.length - 8); r < out.length; r++) {
-      const chars = out[r].split('');
-      let run = 1;
-      for (let c = 1; c < targetW; c++) {
-        if (chars[c] === chars[c - 1]) {
-          run++;
-          if (run >= 4 && ((c + Math.floor(r / 2)) % 3 === 0)) {
-            const accent = paletteUsed[(c * 7 + Math.floor(r / 2) * 3 + seed) % paletteUsed.length];
-            chars[c] = accent;
-            run = 1;
-          }
-        } else {
-          run = 1;
-        }
-      }
-      out[r] = chars.join('');
+  // Short, staggered bands at the base. The first colors recur behind
+  // contrasting seams, so a waiting gun can resume several moves later.
+  const tones = [...paletteUsed];
+  for (const key of 'BKWDTbYgRSN') {
+    if (tones.length >= (seed < 3 ? 8 : 10)) break;
+    if (!tones.includes(key)) tones.push(key);
+  }
+  const width = seed === 1 ? 5 : 4;
+  const depth = seed === 1 ? 6 : 10;
+  const random = makeRng(seed * 3571);
+  for (let i = tones.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [tones[i], tones[j]] = [tones[j], tones[i]];
+  }
+  for (let z = 0; z < depth; z++) {
+    let row = '';
+    for (let x = 0; x < targetW; x++) {
+      const seam = 2 + (Math.floor(x / 3) + seed) % 3;
+      const band = z < seam ? 0 : z < seam + 3 ? 1 : 2;
+      const stripe = Math.floor((x + band * 3) / 3);
+      const index = (stripe * 3 + Math.floor(stripe / 4) + band) % width;
+      row += tones[(index + band * width) % tones.length];
     }
+    out[targetD - z - 1] = row;
   }
   return out;
 }
@@ -1643,6 +1647,8 @@ function buildLevel(lvl) {
         pArr[b] += shift;
       }
     }
+    // Larger early magazines span several reveals. Keep the exact ammo budget per color.
+    pArr.sort((a, b) => b - a);
     buckets[rc.ci] = [];
     for (let i = 0; i < rc.count; i++) {
       const ammo = pArr[i] * H;

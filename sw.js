@@ -1,9 +1,9 @@
-const CACHE = 'color-blasters-voxel-v16';
+const CACHE = 'color-blasters-voxel-v17';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=16',
-  './game.js?v=16',
+  './style.css?v=17',
+  './game.js?v=17',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

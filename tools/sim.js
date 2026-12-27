@@ -133,7 +133,7 @@ function regressions() {
   assert.equal(cb.getState().maxSlots, 7);
   cb.useExtraSlot();
   assert.equal(cb.getState().maxSlots, 8);
-  assert(cb.tryLaunchFromQueue(0, 0));
+  assert(cb.tryLaunchFromQueue(1, 0));
   for (const boost of [cb.useFanBooster, cb.useSmashBooster]) {
     tick(90);
     const before = cb.getState();
@@ -151,31 +151,56 @@ regressions();
 function checkLocalThaw() {
   cb.buildLevel(4);
   const s = cb.getState();
-  const frozen = s.queue[1][1];
+  const frozen = s.queue[6][1];
   const distant = s.queue[3][5];
   assert.equal(frozen.ice, 2);
   assert.equal(distant.ice, 3);
   // Empty a diagonal blaster. Neither launching it nor finishing it should thaw ice.
-  const diagonal = s.queue[0][0];
+  const diagonal = s.queue[7][0];
   diagonal.ammo = 1;
-  assert(cb.tryLaunchFromQueue(0, 0));
+  assert(cb.tryLaunchFromQueue(7, 0));
   for (let n = 0; n < 100; n++) cb.step(.01);
   assert.equal(cb.getState().clearedCannons, 1);
   assert.equal(frozen.ice, 2);
-  assert(cb.tryLaunchFromQueue(1, 0));
+  assert(cb.tryLaunchFromQueue(6, 0));
   for (let n = 0; n < 30; n++) cb.step(.01);
   assert.equal(frozen.ice, 1);
   assert.equal(frozen.iceVisual, .5);
-  assert(!cb.tryLaunchFromQueue(1, 1));
-  assert(cb.tryLaunchFromQueue(0, 1));
+  assert(!cb.tryLaunchFromQueue(6, 1));
+  assert(cb.tryLaunchFromQueue(7, 1));
   assert.equal(frozen.ice, 0);
   assert.equal(distant.ice, 3);
-  assert(cb.tryLaunchFromQueue(1, 1));
+  assert(cb.tryLaunchFromQueue(6, 1));
   cb.buildLevel(4);
-  assert.equal(cb.getState().queue[1][1].ice, 2);
+  assert.equal(cb.getState().queue[6][1].ice, 2);
   console.log('OK: local ice, diagonal, remote completion, thaw, launch and reset');
 }
 checkLocalThaw();
+
+function checkColorLayers() {
+  cb.buildLevel(4);
+  const s = cb.getState();
+  const face = cb.getExposedMap().byColor;
+  const ready = s.queue.filter(col => face[col[0].color]).length;
+  assert(ready >= 2 && ready <= 5);
+  const gun = s.queue[1][0];
+  assert(cb.tryLaunchFromQueue(1, 0));
+  const advance = () => { for (let i = 0; i < 600; i++) cb.step(.04); };
+  advance();
+  assert(s.slots[0].stuck && gun.ammo > 0 && gun.ammo < gun.maxAmmo);
+  const waiting = gun.ammo;
+  advance();
+  assert.equal(gun.ammo, waiting);
+  for (const col of [6, 5, 3, 2]) {
+    assert(cb.tryLaunchFromQueue(col, 0));
+    advance();
+    checkBalance(cb.getState());
+  }
+  assert.equal(s.slots[0].cannon, gun);
+  assert(gun.ammo < waiting);
+  console.log('OK: layered colors, first row ready', ready, 'of 8, ammo', gun.maxAmmo, waiting, gun.ammo);
+}
+checkColorLayers();
 
 function checkLevelFour() {
   cb.buildLevel(4);
@@ -188,8 +213,9 @@ function checkLevelFour() {
   for (const g of [...start.queue.flat(), ...start.buried.flat(2)]) {
     if (g) assert.equal(g.ammo % 10, 0, `non-multiple-of-10 initial ammo: ${g.ammo}`);
   }
-  assert(new Set(front).size >= 5);
-  assert(front.filter((color, i) => color !== front[i - 1]).length >= 10);
+  assert.equal(new Set(front).size, 4);
+  assert(new Set(start.columns.flat().map(p => p.color)).size >= 9);
+  assert(front.filter((color, i) => color !== front[i - 1]).length >= 9);
   assert(start.columns.every(col => new Set(col.map(p => p.color)).size >= 5));
   assert(start.queue.flat().some(g => g && g.mystery));
   assert(start.queue.flat().some(g => g && g.linkId));
