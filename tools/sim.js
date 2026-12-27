@@ -148,6 +148,35 @@ function regressions() {
 }
 regressions();
 
+function checkLocalThaw() {
+  cb.buildLevel(4);
+  const s = cb.getState();
+  const frozen = s.queue[1][1];
+  const distant = s.queue[3][5];
+  assert.equal(frozen.ice, 2);
+  assert.equal(distant.ice, 3);
+  // Empty a diagonal blaster. Neither launching it nor finishing it should thaw ice.
+  const diagonal = s.queue[0][0];
+  diagonal.ammo = 1;
+  assert(cb.tryLaunchFromQueue(0, 0));
+  for (let n = 0; n < 100; n++) cb.step(.01);
+  assert.equal(cb.getState().clearedCannons, 1);
+  assert.equal(frozen.ice, 2);
+  assert(cb.tryLaunchFromQueue(1, 0));
+  for (let n = 0; n < 30; n++) cb.step(.01);
+  assert.equal(frozen.ice, 1);
+  assert.equal(frozen.iceVisual, .5);
+  assert(!cb.tryLaunchFromQueue(1, 1));
+  assert(cb.tryLaunchFromQueue(0, 1));
+  assert.equal(frozen.ice, 0);
+  assert.equal(distant.ice, 3);
+  assert(cb.tryLaunchFromQueue(1, 1));
+  cb.buildLevel(4);
+  assert.equal(cb.getState().queue[1][1].ice, 2);
+  console.log('OK: local ice, diagonal, remote completion, thaw, launch and reset');
+}
+checkLocalThaw();
+
 function checkLevelFour() {
   cb.buildLevel(4);
   const start = cb.getState();
@@ -164,7 +193,7 @@ function checkLevelFour() {
   assert(start.columns.every(col => new Set(col.map(p => p.color)).size >= 5));
   assert(start.queue.flat().some(g => g && g.mystery));
   assert(start.queue.flat().some(g => g && g.linkId));
-  assert(start.queue.flat().some(g => g && g.ice === 5));
+  assert(start.queue.flat().some(g => g && g.ice === 2));
   // Launch a row-0 cannon whose color is currently exposed on the front wall
   const exp0 = cb.getExposedMap().byColor;
   let startCol = 0;

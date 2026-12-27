@@ -13,8 +13,8 @@ body {
 #app {
   position: fixed; inset: 0;
   background:
-    radial-gradient(ellipse 92% 48% at 50% 24%, rgba(132, 122, 232, 0.34) 0%, rgba(68, 56, 152, 0) 70%),
-    linear-gradient(180deg, #6256b6 0%, #483d98 30%, #312773 66%, #1f174e 100%);
+    radial-gradient(ellipse 92% 48% at 50% 24%, rgba(103, 94, 170, 0.23) 0%, rgba(68, 56, 152, 0) 70%),
+    linear-gradient(180deg, #534e90 0%, #3c3574 30%, #261e54 66%, #160f36 100%);
 }
 #gl, #c {
   position: absolute; inset: 0;

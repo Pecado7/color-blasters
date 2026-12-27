@@ -5,22 +5,22 @@
 // PALETTE (luminous glossy toy-plastic colors matching original)
 // ============================================================
 const PALETTE = {
-  K: '#ff57a8', // bubblegum pink
-  R: '#ff4d5e', // coral cherry red
-  O: '#ff8e2b', // tangerine orange
-  Y: '#ffda38', // warm sunny yellow
-  G: '#3fe048', // vibrant lime-grass green
-  g: '#15a84b', // rich emerald green
-  T: '#12b0a4', // deep turquoise teal
-  b: '#2ec0ff', // vivid sky cyan
-  B: '#4674ff', // cobalt royal blue
-  P: '#9064f0', // soft royal purple
-  W: '#f7f8fd', // crisp pure white
-  C: '#f5ebd3', // warm cream ivory
-  N: '#995526', // chocolate brown
-  D: '#303547', // charcoal slate
-  A: '#3e6880', // mountain slate-teal
-  S: '#ffd0a6', // warm peach
+  K: '#f16ada', // orchid pink
+  R: '#ed3017', // vermilion
+  O: '#f17b24',
+  Y: '#f4b245', // amber
+  G: '#43bc42',
+  g: '#008624',
+  T: '#189793',
+  b: '#18c4f5',
+  B: '#476ff0',
+  P: '#9752d4',
+  W: '#ebe9e2',
+  C: '#ffe2b2',
+  N: '#964522',
+  D: '#292c2c',
+  A: '#696766',
+  S: '#ffb9c9', // blush
 };
 const KEYS = Object.keys(PALETTE);
 const COL = [null, ...KEYS.map(k => PALETTE[k])];
@@ -1528,6 +1528,8 @@ function chipColumn(c, spawnFx = true) {
 // ============================================================
 // LEVEL BUILDER (Exact 1:1 Video Proportions: 32x52x10, multiples-of-10 ammo, 8x7 grid + directional underground bunkers!)
 // ============================================================
+const ICE_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 function buildLevel(lvl) {
   level = lvl;
   const art = lvl <= ARTS.length ? ARTS[lvl - 1] : generateProcArt(lvl);
@@ -1801,8 +1803,13 @@ function buildLevel(lvl) {
       const c = (rng() * qCols) | 0;
       const cn = queue[c][r];
       if (cn && !isTunnelExit(c, r) && cn.ice === 0 && !cn.linkId && !cn.mystery && cn.wave >= qCols) {
-        cn.ice = (lvl === 4 && placed === 0) ? 5 : (2 + ((rng() * 2) | 0));
-        cn.maxIce = cn.ice;
+        // Bunkers cannot be removed. Keep ice blocks apart so none depends on another.
+        const neighbors = ICE_SIDES.map(([dx, dy]) => queue[c + dx]?.[r + dy]).filter(Boolean);
+        if (neighbors.length < 2 || neighbors.some(n => n.ice)) continue;
+        cn.maxIce = neighbors.length === 4 && placed % 2 ? 3 : 2;
+        cn.ice = cn.maxIce;
+        cn.iceSides = 0;
+        cn.iceVisual = 1;
         placed++;
       }
     }
@@ -1996,24 +2003,6 @@ function revealAccessibleMysteries(withFx = true) {
   }
 }
 
-function decrementIce() {
-  let shattered = false;
-  for (let c = 0; c < qCols; c++) {
-    for (let r = 0; r < qRows; r++) {
-      const cn = queue[c][r];
-      if (cn && cn.ice > 0) {
-        cn.ice--;
-        if (cn.ice === 0) {
-          shattered = true;
-          const p = cellCenter(c, r);
-          spawnSparkles(p.x, p.y, '#a4ecff', 14);
-        }
-      }
-    }
-  }
-  if (shattered) sfxIce();
-}
-
 // ============================================================
 // INTERACTION: Launching exact tapped cannon (supports side & top corridors!)
 // ============================================================
@@ -2035,7 +2024,7 @@ function tryLaunchFromQueue(col, row) {
   if (cn.ice > 0) {
     cn.shake = 0.24;
     sfxError();
-    showHint(`До оттаивания осталось пушек — ${cn.ice}`);
+    showHint(`Сними соседей по сторонам · ещё ${cn.ice}`);
     return false;
   }
 
@@ -2094,10 +2083,13 @@ function tryLaunchFromQueue(col, row) {
 
 function crackNeighborIce(col, row) {
   let cracked = false;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  for (const [side, [dx, dy]] of ICE_SIDES.entries()) {
     const nx = col + dx, ny = row + dy;
     const nb = queue[nx]?.[ny];
-    if (nb && nb.ice > 0) {
+    // A bunker may refill the same cell. Only its first opening counts.
+    const bit = 1 << side;
+    if (nb && nb.ice > 0 && !(nb.iceSides & bit)) {
+      nb.iceSides |= bit;
       nb.ice--;
       cracked = true;
       if (layout.tileSize) {
@@ -2106,7 +2098,7 @@ function crackNeighborIce(col, row) {
       }
     }
   }
-  if (cracked) sfxIce();
+  if (cracked) { hideHint(); sfxIce(); }
 }
 
 function releaseQueueCell(col, row) {
@@ -2465,7 +2457,6 @@ function finishSlot(i) {
   clearedCannons++;
   stars += 2; // Exact original formula: 2 stars per cleared cannon (28/64 -> 56, 33/64 -> 66!)
   sfxDone();
-  decrementIce();
 }
 
 // ============================================================
@@ -2623,6 +2614,9 @@ function step(dt) {
   for (let c = 0; c < qCols; c++) {
     for (let r = 0; r < qRows; r++) {
       const cn = queue[c][r];
+      if (cn && cn.iceVisual > 0) {
+        cn.iceVisual = Math.max(cn.ice / cn.maxIce, cn.iceVisual - dt * 2.4);
+      }
       if (cn && cn.shake > 0) cn.shake = Math.max(0, cn.shake - dt);
       if (cn && cn.rise > 0) cn.rise = Math.max(0, cn.rise - dt);
     }
@@ -3742,18 +3736,16 @@ function drawQueueGrid() {
         });
       }
 
-      if (cn.ice > 0) {
-        // Glowing neon-cyan translucent crystal ice block with visible frosted blaster inside (exact match to f_lv3.png & f_lv4_mid.png!)
+      if (cn.iceVisual * tileSize > 6) {
         ctx.save();
-        const maxI = Math.max(cn.ice, cn.maxIce || 2);
-        const meltFrac = cn.ice >= maxI ? 1.0 : Math.max(0.54, cn.ice / maxI);
-        const iceH = (tileSize - 3) * meltFrac;
+        const iceH = (tileSize - 3) * cn.iceVisual;
+        if (!cn.ice) ctx.globalAlpha = cn.iceVisual * cn.maxIce;
         const iceY = y + tileSize - 1.5 - iceH;
 
         // Neon cyan outer frost glow halo (signature look from f_lv3.png!)
         ctx.shadowColor = 'rgba(54, 224, 255, 0.88)';
         ctx.shadowBlur = 7;
-        ctx.fillStyle = 'rgba(42, 178, 248, 0.45)';
+        ctx.fillStyle = 'rgba(42, 178, 248, 0.22)';
         drawRoundedRect(x + 1 + wiggleX, iceY + 1.5, tileSize - 2, iceH, 7.5);
         ctx.fill();
         ctx.shadowBlur = 0;
@@ -3761,8 +3753,8 @@ function drawQueueGrid() {
         // Translucent frosted cyan glass body letting the blaster color glow through
         const ig = ctx.createLinearGradient(x, iceY, x + tileSize, iceY + iceH);
         ig.addColorStop(0, 'rgba(205, 248, 255, 0.64)');
-        ig.addColorStop(0.48, 'rgba(102, 214, 255, 0.46)');
-        ig.addColorStop(1, 'rgba(48, 170, 248, 0.66)');
+        ig.addColorStop(0.48, 'rgba(102, 214, 255, 0.32)');
+        ig.addColorStop(1, 'rgba(48, 170, 248, 0.48)');
         ctx.fillStyle = ig;
         drawRoundedRect(x + 1.5 + wiggleX, iceY, tileSize - 3, iceH, 7);
         ctx.fill();
@@ -3777,7 +3769,7 @@ function drawQueueGrid() {
         ctx.fill();
 
         // Fracture crack lines when partially thawed
-        if (cn.ice < maxI) {
+        if (cn.ice < cn.maxIce) {
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
@@ -3796,6 +3788,27 @@ function drawQueueGrid() {
         ctx.lineWidth = 1.2;
         drawRoundedRect(x + 3 + wiggleX, iceY + 2, tileSize - 6, iceH - 4, 5.5);
         ctx.stroke();
+        // Keep the snowflake on the receding ice surface.
+        if (cn.ice > 0) {
+          ctx.translate(p.x + wiggleX, iceY + iceH * 0.5);
+          const radius = Math.min(iceH * 0.40, tileSize * 0.24);
+          ctx.beginPath();
+          for (let arm = 0; arm < 6; arm++) {
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -radius);
+            ctx.moveTo(-radius * .28, -radius * .45);
+            ctx.lineTo(0, -radius * .70);
+            ctx.lineTo(radius * .28, -radius * .45);
+            ctx.rotate(Math.PI / 3);
+          }
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = '#167da9';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.strokeStyle = '#f7ffff';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
