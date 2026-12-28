@@ -1728,12 +1728,21 @@ function buildLevel(lvl) {
   }
 
   // Vary the order within a few rows of the expected exposure depth.
-  // Replay the same puzzle on retry. Use the original ordering for procedural levels.
+  // Keep the same puzzle on retry. Only increase pressure on tested layouts.
   const queueSeeds = [19, 11, 2, 33, 11, 5, 2, 9, 2, 2, 11, 8, 11];
-  const queueSeed = queueSeeds[lvl - 1];
+  // Seeds for levels that had many winning routes with seven slots.
+  const challengeSeeds = {
+    36: 4, 37: 1, 39: 8, 40: 2, 42: 10, 45: 4, 46: 4,
+    48: 2, 49: 1, 51: 3, 52: 4, 54: 3, 57: 2, 60: 11,
+    61: 1, 64: 5, 69: 10, 72: 3, 73: 1, 75: 1, 76: 2,
+    78: 1, 79: 5, 81: 1, 84: 10, 87: 2, 89: 2, 90: 1,
+    91: 3, 93: 4, 96: 3, 97: 2, 99: 1,
+  };
+  const challenge = challengeSeeds[lvl];
+  const queueSeed = challenge || queueSeeds[lvl - 1];
   if (queueSeed) {
     const shuffle = makeRng(queueSeed * 7919 + lvl);
-    const spread = qCols * (lvl < 4 ? 2 : 3);
+    const spread = qCols * (challenge ? 4 : lvl < 4 ? 2 : 3);
     for (const gun of allCannons) gun.priority = -gun.wave + (shuffle() - 0.5) * spread;
   }
   allCannons.sort((a, b) => b.priority - a.priority);
@@ -1812,7 +1821,7 @@ function buildLevel(lvl) {
     }
   }
   {
-    const linkPairs = Math.min(3, 1 + Math.floor(lvl / 2));
+    const linkPairs = challenge ? 5 : Math.min(3, 1 + Math.floor(lvl / 2));
     let nextLink = 1;
     let placed = 0;
     for (let tries = 0; tries < 80 && placed < linkPairs; tries++) {
@@ -1826,8 +1835,8 @@ function buildLevel(lvl) {
     }
   }
   {
-    // Frozen blasters on EVERY level (2 on Lv1, 3 on Lv2-3, 3-4 on Lv4+)!
-    const iceCount = lvl === 1 ? 2 : Math.min(4, 2 + Math.floor(lvl / 2));
+    // Extra ice still requires removable neighbors and a clear tunnel exit.
+    const iceCount = challenge ? 6 : Math.min(4, 2 + Math.floor(lvl / 2));
     let placed = 0;
     for (let tries = 0; tries < 100 && placed < iceCount; tries++) {
       const r = 1 + ((rng() * Math.max(1, qRows - 2)) | 0);
