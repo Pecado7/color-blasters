@@ -504,6 +504,8 @@ function buildSkyscraperGrid(rawGrid, targetW = 32, targetD = 52, seed = 1) {
     const j = Math.floor(random() * (i + 1));
     [tones[i], tones[j]] = [tones[j], tones[i]];
   }
+  // The van's interior introduces six more colors behind the base.
+  if (seed === 5) tones.length = width;
   for (let z = 0; z < depth; z++) {
     let row = '';
     for (let x = 0; x < targetW; x++) {
@@ -514,6 +516,20 @@ function buildSkyscraperGrid(rawGrid, targetW = 32, targetD = 52, seed = 1) {
       row += tones[(index + band * width) % tones.length];
     }
     out[targetD - z - 1] = row;
+  }
+  // Offset strips interrupt long runs deeper in the image. Leave openings
+  // between them so that clearing one lane can reveal a color before its neighbors.
+  if (seed === 8 || seed === 11) {
+    for (let z = depth + 3; z < targetD - 3; z += 18) {
+      const strip = Math.floor(z / 9);
+      for (let x = 0; x < targetW; x++) {
+        const group = Math.floor((x + strip) / 4);
+        if ((group + strip) % 3 === 0) continue;
+        const color = tones[(group + 3 * strip + seed) % tones.length];
+        const y = targetD - 1 - z - (group % 2);
+        out[y] = out[y].slice(0, x) + color + out[y].slice(x + 1);
+      }
+    }
   }
   return out;
 }
@@ -1711,6 +1727,15 @@ function buildLevel(lvl) {
     }
   }
 
+  // Vary the order within a few rows of the expected exposure depth.
+  // Replay the same puzzle on retry. Use the original ordering for procedural levels.
+  const queueSeeds = [19, 11, 2, 33, 11, 5, 2, 9, 2, 2, 11, 8, 11];
+  const queueSeed = queueSeeds[lvl - 1];
+  if (queueSeed) {
+    const shuffle = makeRng(queueSeed * 7919 + lvl);
+    const spread = qCols * (lvl < 4 ? 2 : 3);
+    for (const gun of allCannons) gun.priority = -gun.wave + (shuffle() - 0.5) * spread;
+  }
   allCannons.sort((a, b) => b.priority - a.priority);
 
   queue = Array.from({ length: qCols }, () => Array(qRows).fill(null));
@@ -3581,7 +3606,7 @@ function drawBoosters() {
 // ============================================================
 function drawQueueGrid() {
   const { gridX, gridY, gridW, gridH, tileSize, gap } = layout;
-  const exposed = getExposedMap().byColor;
+  const exposed = level === 1 ? getExposedMap().byColor : null;
   const freeSlot = countFreeSlots() > 0;
 
   // Clean crisp dark-indigo backing creating razor-sharp 2px grid separators!
@@ -3726,7 +3751,7 @@ function drawQueueGrid() {
         }
         drawOutlinedText('?', p.x + wiggleX, p.y + 1.5, Math.round(tileSize * 0.54), '#8a5cf5', '#ffffff', 4.0);
       } else {
-        const isReady = unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
+        const isReady = exposed && unlocked && !cn.ice && freeSlot && exposed[cn.color] && exposed[cn.color].length > 0;
         const readyGlow = isReady ? (0.5 + 0.5 * Math.sin(timeSec * 5.2 + c + r)) : 0;
         const bobY = isReady ? -Math.sin(timeSec * 4.6 + c + r) * 1.1 : 0;
         const rise = (cn.rise || 0) / Math.max(0.001, cn.riseDur || 1);

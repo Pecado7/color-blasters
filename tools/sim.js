@@ -133,7 +133,7 @@ function regressions() {
   assert.equal(cb.getState().maxSlots, 7);
   cb.useExtraSlot();
   assert.equal(cb.getState().maxSlots, 8);
-  assert(cb.tryLaunchFromQueue(1, 0));
+  assert(cb.tryLaunchFromQueue(2, 0));
   for (const boost of [cb.useFanBooster, cb.useSmashBooster]) {
     tick(90);
     const before = cb.getState();
@@ -183,16 +183,16 @@ function checkColorLayers() {
   const face = cb.getExposedMap().byColor;
   const ready = s.queue.filter(col => face[col[0].color]).length;
   assert(ready >= 2 && ready <= 5);
-  const gun = s.queue[1][0];
-  assert(cb.tryLaunchFromQueue(1, 0));
+  const gun = s.queue[2][0];
+  assert(cb.tryLaunchFromQueue(2, 0));
   const advance = () => { for (let i = 0; i < 600; i++) cb.step(.04); };
   advance();
   assert(s.slots[0].stuck && gun.ammo > 0 && gun.ammo < gun.maxAmmo);
   const waiting = gun.ammo;
   advance();
   assert.equal(gun.ammo, waiting);
-  for (const col of [6, 5, 3, 2]) {
-    assert(cb.tryLaunchFromQueue(col, 0));
+  for (const [col, row] of [[0, 0], [5, 0], [5, 1]]) {
+    assert(cb.tryLaunchFromQueue(col, row));
     advance();
     checkBalance(cb.getState());
   }
@@ -244,30 +244,10 @@ function checkLevelFour() {
   function lose() {
     cb.buildLevel(4);
     const st = cb.getState();
-    // Pick a rare color and swap all front-row pillars with deeper pillars of that rare color (preserving 100% voxel parity!)
-    const rareColor = st.buried.flat(2)[0].color;
-    for (const col of st.columns) {
-      const f = col.at(-1);
-      if (f.color !== rareColor) {
-        const deep = col.find(p => p !== f && p.color === rareColor);
-        if (deep) { deep.color = f.color; f.color = rareColor; }
-      }
-    }
-    const nowExposed = cb.getExposedMap().byColor;
-    // Launch 7 accessible single cannons whose color is NOT exposed on the front wall
-    let filled = 0;
-    for (let pass = 0; pass < 4 && filled < 7; pass++) {
-      const acc = cb.computeAccessible();
-      for (let r = 0; r < st.qRows && filled < 7; r++) {
-        for (let c = 0; c < st.qCols && filled < 7; c++) {
-          const g = st.queue[c][r];
-          if (g && acc[c][r] && !g.linkId && !g.ice && !nowExposed[g.color]) {
-            if (cb.tryLaunchFromQueue(c, r)) filled++;
-          }
-        }
-      }
-    }
-    for (let n = 0; n < 120 && cb.getState().status === 'play'; n++) cb.step(.04);
+    // A real opening mistake: filling the rack left-to-right leaves every gun waiting.
+    for (let c = 0; c < st.maxSlots; c++) assert(cb.tryLaunchFromQueue(c, 0));
+    for (let n = 0; n < 1400 && cb.getState().status === 'play'; n++) cb.step(.04);
+    assert.equal(cb.getState().clearedCannons, 0);
     const blocked = cb.getState();
     assert.equal(blocked.status, 'lose');
     assert.equal(blocked.bullets.length, 0);
@@ -295,6 +275,7 @@ checkLevelFour();
 
 const N = +process.argv[2] || 15;
 const firstLevel = +process.argv[3] || 1;
+const unassisted = process.argv.includes('--no-boosters');
 let wins = 0, loses = 0;
 
 for (let lv = firstLevel; lv < firstLevel + N; lv++) {
@@ -383,7 +364,7 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
         }
       }
       S = cb.getState();
-      if (!launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
+      if (!unassisted && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
         if (S.maxSlots < 8) cb.useExtraSlot();
         else {
           const before = S.remainingVoxels;
@@ -402,6 +383,7 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
       }
     }
   }
+  if (unassisted) assert.equal(S.maxSlots, 7);
   if (S.status === 'win') wins++; else loses++;
   const avgAmmo = Math.round(S.totalVoxels / S.totalCannons);
   console.log(`Lv${String(lv).padStart(2, ' ')}: ${S.W}x${S.D}x${S.H} = ${S.totalVoxels} cubes | guns=${S.totalCannons} | ammo=${minAmmo}..${maxAmmo} (avg ${avgAmmo}) | peakBullets=${maxBulletsInAir} -> ${S.status} (${(ticks * 0.033).toFixed(1)}s)`);
