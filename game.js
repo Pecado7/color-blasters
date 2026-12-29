@@ -1562,6 +1562,40 @@ function buildLevel(lvl) {
     ? art.grid
     : buildSkyscraperGrid(art.grid, targetW, targetD, lvl);
 
+  // Tested layouts for 32-column towers, with at least one seven-slot solution.
+  const expertSeed = {
+    36: 32, 37: 2, 38: 2, 39: 2, 40: 6, 42: 11, 44: 17,
+    45: 5, 48: 1, 49: 3, 52: 2, 57: 6, 58: 1, 61: 4,
+    65: 8, 69: 1, 70: 2, 72: 3, 73: 4, 75: 1, 77: 2,
+    78: 3, 82: 2, 84: 5, 85: 6, 89: 1, 90: 4, 91: 1,
+    93: 4, 96: 3, 97: 8, 100: 17,
+  }[lvl];
+  // Short starting bands lead into narrow colour channels. A spent front
+  // colour can reappear several layers later, tying up its slot in between.
+  if (expertSeed) {
+    const rand = makeRng(997 * expertSeed + lvl);
+    const palette = [...new Set(grid.join(''))];
+    for (let i = palette.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [palette[i], palette[j]] = [palette[j], palette[i]];
+    }
+    for (const k of ['W','b','B','K','P','G','C','R','O','Y']) {
+      if (palette.length >= 9) break;
+      if (!palette.includes(k)) palette.push(k);
+    }
+    const rotation = Math.floor(rand() * 6);
+    const lanes = Array.from({length: 16}, (_, i) => ({
+      front: palette[(Math.floor(i / 1.5) + rotation) % 6],
+      depth: 1 + Math.floor(rand() * 3),
+      gate: Math.floor(rand() * 2),
+    }));
+    for (let z = 0; z < 16; z++) {
+      grid[grid.length - 1 - z] = lanes.map(({front, depth, gate}) => {
+        const band = Math.floor((z - depth) / 4);
+        return (z < depth ? front : palette[5 + (gate + band) % 4]).repeat(2);
+      }).join('');
+    }
+  }
   D = grid.length;
   W = grid[0].length;
   H = 10; // Exact 10-cube vertical skyscraper height from reference footage!
@@ -1665,6 +1699,14 @@ function buildLevel(lvl) {
     }
     // Larger early magazines span several reveals. Keep the exact ammo budget per color.
     pArr.sort((a, b) => b - a);
+    if (expertSeed) {
+      // Move whole pillars into the first magazine, never taking from the last 100 rounds.
+      for (let i = pArr.length - 1; i > 0 && pArr[0] < 52; i--) {
+        const transfer = Math.min(52 - pArr[0], Math.max(0, pArr[i] - 10));
+        pArr[0] += transfer;
+        pArr[i] -= transfer;
+      }
+    }
     buckets[rc.ci] = [];
     for (let i = 0; i < rc.count; i++) {
       const ammo = pArr[i] * H;
@@ -1738,11 +1780,11 @@ function buildLevel(lvl) {
     78: 1, 79: 5, 81: 1, 84: 10, 87: 2, 89: 2, 90: 1,
     91: 3, 93: 4, 96: 3, 97: 2, 99: 1,
   };
-  const challenge = challengeSeeds[lvl];
+  const challenge = expertSeed || challengeSeeds[lvl];
   const queueSeed = challenge || queueSeeds[lvl - 1];
   if (queueSeed) {
     const shuffle = makeRng(queueSeed * 7919 + lvl);
-    const spread = qCols * (challenge ? 4 : lvl < 4 ? 2 : 3);
+    const spread = qCols * (lvl < 4 ? 2 : challenge && !expertSeed ? 4 : 3);
     for (const gun of allCannons) gun.priority = -gun.wave + (shuffle() - 0.5) * spread;
   }
   allCannons.sort((a, b) => b.priority - a.priority);
