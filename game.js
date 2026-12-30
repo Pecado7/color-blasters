@@ -1478,36 +1478,27 @@ function getExposedMap() {
   return { byColor, list };
 }
 
-// Move sideways after each shot. Previewing the aim must not advance the sweep.
+// Pure horizontal row-by-row sweep (exact 1:1 original video mechanic!):
+// Each blaster scans left-to-right across the entire skyscraper (0 -> 1 -> ... -> W-1, wrapping back to 0),
+// firing ONLY 1 bullet at each matching front column and immediately advancing sweepC = (c + 1) % W.
+// Previewing the aim (advance = false) does not advance the horizontal cursor.
 function findHorizontalTarget(slot, advance = false) {
-  const matches = c => {
+  const color = slot.cannon.color;
+  const start = ((Math.round(slot.sweepC ?? 0) % W) + W) % W;
+  for (let k = 0; k < W; k++) {
+    const c = (start + k) % W;
     const front = columns[c]?.at(-1);
-    return front && front.color === slot.cannon.color && front.h > (front.reserved || 0);
-  };
-  const last = slot.lastShotCol;
-  let dir = slot.sweepDir;
-  const scan = () => {
-    for (let c = last + dir; c >= 0 && c < W; c += dir) {
-      if (matches(c)) return c;
+    if (front && front.color === color && front.h > (front.reserved || 0)) {
+      if (advance) {
+        slot.sweepC = (c + 1) % W;
+      }
+      return c;
     }
-    return -1;
-  };
-
-  let chosen = scan();
-  if (chosen < 0 && last >= 0) {
-    dir = -dir;
-    chosen = scan();
-    // Only stay on the previous column when no other target is available.
-    if (chosen < 0 && matches(last)) return last;
   }
-  if (advance && chosen >= 0) {
-    slot.lastShotCol = chosen;
-    slot.sweepDir = dir;
-  }
-  return chosen;
+  return -1;
 }
 
-// Consume 1 micro-cube from the BOTTOM of column c in the horizontal firing plane (stack above drops by gravity!)
+// Consume 1 micro-cube from the BOTTOM horizontal row of column c (upper rows settle down by 1 cube!)
 function chipColumn(c, spawnFx = true) {
   const col = columns[c];
   if (!col || col.length === 0) return null;
@@ -1522,7 +1513,7 @@ function chipColumn(c, spawnFx = true) {
   const slideZ = colSlide[c] || 0;
   const wx = c - W * 0.5 + 0.5;
   const wz = D * 0.5 + slideZ;
-  const hitY = Math.min(Math.max(0.8, front.h + 0.5), cannonMetrics().muzzleY);
+  const hitY = Math.min(0.84, cannonMetrics().muzzleY);
 
   let slid = false;
   if (front.h <= 0) {
@@ -1534,8 +1525,8 @@ function chipColumn(c, spawnFx = true) {
       slid = true;
     }
   } else {
-    // Upper cubes settle downward by gravity into the horizontal firing line!
-    colDrop[c] = Math.min(0.92, (colDrop[c] || 0) + 0.82);
+    // Crisp 1-row gravity step creating a smooth left-to-right horizontal domino wave!
+    colDrop[c] = Math.min(0.54, (colDrop[c] || 0) + 0.46);
   }
 
   if (spawnFx) {
@@ -2212,14 +2203,20 @@ function launchSingle(col, row, pathCells) {
   // Now let any adjacent underground bunker drive its next hidden cannon into (col, row)!
   releaseQueueCell(col, row);
 
+  // Stagger initial horizontal cursor when a second blaster of the same color enters slots
+  let initSweepC = 0;
+  const sameColorPeer = slots.find(s => s && s.cannon.color === cn.color);
+  if (sameColorPeer) {
+    initSweepC = ((Math.round(sameColorPeer.sweepC ?? 0) + Math.floor(W * 0.5)) % W + W) % W;
+  }
+
   slots[si] = {
     cannon: cn,
     recoil: 0,
     muzzleFlash: 0,
     aimYaw: 0,
     targetAimYaw: 0,
-    lastShotCol: -1,
-    sweepDir: 1,
+    sweepC: initSweepC,
     shotParity: 0,
     cd: 0.02,
     orbSkip: 0,
@@ -2505,18 +2502,18 @@ function spawn3DDebris(wx, wy, wz, color, count = 2) {
   if (debris3D.length > 160) return;
   for (let i = 0; i < count; i++) {
     debris3D.push({
-      x: wx + (Math.random() - 0.5) * 0.9,
-      y: Math.max(0.4, wy + (Math.random() - 0.5) * 0.7),
+      x: wx + (Math.random() - 0.5) * 0.85,
+      y: Math.max(0.32, Math.min(1.30, wy + (Math.random() - 0.5) * 0.45)),
       z: wz + 0.35,
-      vx: (Math.random() - 0.5) * 15.5,
-      vy: 4.5 + Math.random() * 9.5,
-      vz: 4.0 + Math.random() * 11.0,
+      vx: (Math.random() - 0.5) * 14.0,
+      vy: 1.6 + Math.random() * 3.8,
+      vz: 4.5 + Math.random() * 9.5,
       rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
       vrx: (Math.random() - 0.5) * 14, vry: (Math.random() - 0.5) * 14, vrz: (Math.random() - 0.5) * 14,
-      size: 0.55 + Math.random() * 0.42,
+      size: 0.52 + Math.random() * 0.38,
       color,
-      life: 0.38 + Math.random() * 0.24,
-      maxLife: 0.62,
+      life: 0.34 + Math.random() * 0.22,
+      maxLife: 0.58,
     });
   }
 }
@@ -2715,7 +2712,7 @@ function step(dt) {
       anyVoxelAnim = true;
     }
     if (colDrop[c] > 0.002) {
-      colDrop[c] = Math.max(0, colDrop[c] - dt * 19.0);
+      colDrop[c] = Math.max(0, colDrop[c] - dt * 11.5);
       anyVoxelAnim = true;
     }
   }
@@ -2738,7 +2735,14 @@ function step(dt) {
 
       if (s.arriving > 0) {
         s.arriving = Math.max(0, s.arriving - dt);
-        if (s.arriving === 0) s.landBounce = 1;
+        if (s.arriving === 0) {
+          s.landBounce = 1;
+          const initCol = findHorizontalTarget(s, false);
+          if (initCol >= 0) {
+            const sw = slotWorldPos(i);
+            s.aimYaw = s.targetAimYaw = Math.atan2(sw.x - (initCol - W * 0.5 + 0.5), sw.z - D * 0.5);
+          }
+        }
         anyCanFire = true;
         continue;
       }
@@ -2760,15 +2764,15 @@ function step(dt) {
       } else {
         s.targetAimYaw = 0;
       }
-      s.aimYaw = (s.aimYaw || 0) + ((s.targetAimYaw || 0) - (s.aimYaw || 0)) * Math.min(1, dt * 18);
+      s.aimYaw = (s.aimYaw || 0) + ((s.targetAimYaw || 0) - (s.aimYaw || 0)) * Math.min(1, dt * 28);
 
       if (tgtCol >= 0) {
         anyCanFire = true;
         s.cd -= dt;
-        // Reference footage: approximately 15–22 shots a second per cannon.
-        // A cube vanishes only when the corresponding visible shot arrives.
+        // Reference footage: ~15.6 shots/sec per blaster, sweeping horizontally 1 cube per column per pass!
         const fireInterval = 0.064;
         const bulletDur = 0.22;
+        const fireY = Math.min(0.84, cm.muzzleY);
         let safety = 0;
         while (s.cd <= 0 && s.cannon.ammo > 0 && safety++ < 5) {
           const tc = findHorizontalTarget(s, true);
@@ -2788,11 +2792,10 @@ function step(dt) {
           s.shotParity = (s.shotParity || 0) ^ 1;
           const sideOff = (s.shotParity ? 1 : -1) * cm.baseS * 0.16;
           const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
-          const muzzY = Math.max(0.48, Math.min(cm.muzzleY, front.h - front.reserved + 0.5));
           bullets.push({
             fx: slotW.x - sinY * cm.muzzleDist + cosY * sideOff,
-            fy: muzzY, fz: slotW.z - cosY * cm.muzzleDist - sinY * sideOff,
-            tx, ty: muzzY, tz, yaw,
+            fy: fireY, fz: slotW.z - cosY * cm.muzzleDist - sinY * sideOff,
+            tx, ty: fireY, tz, yaw,
             col: tc, pillar: front, owner: s,
             fxBurst: s.shotParity === 0, color: s.cannon.color,
             t: Math.min(0.8, Math.max(0, subElapsed / bulletDur)), dur: bulletDur,

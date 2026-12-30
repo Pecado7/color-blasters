@@ -82,7 +82,8 @@ function regressions() {
   assert.equal(target.reserved, 0);
   assert.equal(cb.getState().remainingVoxels, s.totalVoxels - 2);
 
-  // Each shot moves sideways, even with full-height targets and gaps between colors.
+  // Each shot advances left-to-right across all matching columns (0 -> W-1, wrapping back to 0),
+  // shaving uniform horizontal rows across the entire skyscraper rather than drilling vertical columns.
   for (const [left, right] of [[0, s.W - 1], [1, s.W - 3]]) {
     cb.buildLevel(4);
     s = cb.getState();
@@ -98,7 +99,7 @@ function regressions() {
       tick(1);
       for (const b of s.bullets) shots.add(b);
     }
-    assert.deepEqual(Array.from(shots, b => b.col), [left, middle, right, middle, left, middle, right]);
+    assert.deepEqual(Array.from(shots, b => b.col), [left, middle, right, left, middle, right, left]);
     for (const b of shots) assert.equal(b.fy, b.ty);
   }
 
