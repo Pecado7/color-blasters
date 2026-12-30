@@ -2785,6 +2785,8 @@ function triggerLose() {
   meter.classList.remove('hidden');
 }
 
+const gameVersion = document.currentScript ? new URL(document.currentScript.src).searchParams.get('v') : null;
+
 function openMenu() {
   if (status !== 'play') return;
   status = 'menu';
@@ -2833,6 +2835,7 @@ function openMenu() {
     true,
     true
   );
+  if (gameVersion) document.getElementById('ovText').textContent += `\nВерсия v${gameVersion}`;
 }
 
 // ============================================================
