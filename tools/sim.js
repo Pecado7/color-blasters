@@ -143,9 +143,21 @@ function regressions() {
     tick(90);
     const before = cb.getState();
     assert(before.bullets.length);
-    cb.useSmashBooster();
+    assert(cb.useSmashBooster());
+    const pending = cb.getState();
+    assert.equal(pending.boosters.smash, 1);
+    assert(!cb.useSmashBooster());
+    tick(20);
+    assert.equal(cb.getState().remainingVoxels, pending.remainingVoxels);
+    tick(10);
+    assert.equal(cb.getState().hammer.hits, 1);
+    checkBalance(cb.getState());
+    tick(100);
     const after = cb.getState();
     assert(after.remainingVoxels < before.remainingVoxels);
+    assert.equal(after.hammer, null);
+    assert.equal(after.slots.filter(Boolean).length, 0);
+    assert.equal(after.boosters.smash, 1);
     assert.equal(after.bullets.length, 0);
     checkBalance(after);
   }
@@ -300,6 +312,23 @@ function checkLevelFour() {
   assert.equal(cb.getState().status, 'play');
   assert.equal(cb.getState().maxSlots, 8);
   checkBalance(cb.getState());
+  // The loss dialog must offer a real escape even when the colour is buried.
+  lose();
+  const blockedAmmo = cb.getState().slots[0].cannon.ammo;
+  const prior = cb.getState().remainingVoxels;
+  els.ovBtns.children[1].click();
+  assert(cb.getState().hammer);
+  for (let i = 0; i < 120; i++) {
+    cb.step(.01);
+    if (i % 10 === 0) checkBalance(cb.getState());
+  }
+  const rescued = cb.getState();
+  assert.equal(rescued.status, 'play');
+  assert.equal(rescued.maxSlots, 7);
+  assert.equal(rescued.slots.filter(Boolean).length, 6);
+  assert.equal(rescued.remainingVoxels, prior - blockedAmmo);
+  assert.equal(rescued.boosters.smash, 1);
+  checkBalance(rescued);
   lose();
   els.ovBtns.children.at(-1).click();
   const reset = cb.getState();
@@ -405,12 +434,10 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
         }
       }
       S = cb.getState();
-      if (!unassisted && !S.aircraft && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
+      if (!unassisted && !S.hammer && !S.aircraft && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
         if (S.maxSlots < 8) cb.useExtraSlot();
         else {
-          const before = S.remainingVoxels;
-          cb.useSmashBooster();
-          if (cb.getState().remainingVoxels === before && S.boosters.fan) {
+          if (!cb.useSmashBooster() && S.boosters.fan) {
             const pad = S.slots.findIndex(s => s && s.cannon.ammo > 0);
             if (pad >= 0) { cb.useFanBooster(); cb.liftGun(pad, -1); }
           }

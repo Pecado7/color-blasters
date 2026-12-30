@@ -673,6 +673,7 @@ let totalCannons = 0;
 let clearedCannons = 0;
 
 let boosters = { slot: 1, smash: 2, fan: 2 };
+let hammer = null;
 let aircraft = null, selectingAir = false;
 let bullets = [];
 let particles = [];
@@ -1557,28 +1558,28 @@ const MOSAIC_SEEDS = [
 // Authored ice requirements for the mosaic layouts. A tunnel refill
 // never counts twice. All required neighbours are reachable before thaw.
 const FROST = {
-  36: '513 324 553 502 412 303', 37: '633 402 412 712', 38: '353 522 422 202',
-  39: '443 633 702 522 203', 40: '423 053 202 512 602', 41: '424 653 602 512 522',
-  42: '602 402 312', 43: '713 314 203 122 502', 44: '602 002 302',
-  45: '254 043 512 402 332', 46: '444 402 002 602', 47: '424 514 312 602 403',
-  48: '302 413 423', 49: '753 412 502 122', 50: '314 534 512 332 722',
-  51: '633 653 344 103 602 302', 52: '413 723 522 112 702', 53: '553 502 512 712',
-  54: '343 534 502 302 412', 55: '723 302 102 602', 56: '354 202 222 142',
-  57: '533 402 612 303', 58: '033 444 202 603 303', 59: '114 412 602 322',
-  60: '343 414 502 712 012', 61: '202 402 012', 62: '113 712 102 722',
-  63: '324 313 502 523', 64: '713 154 602 412 212', 65: '102 502 303',
-  66: '234 102 403 612', 67: '323 124 443 144 402 202 603', 68: '202 402 213',
-  69: '633 502 202 412', 70: '214 102 612 312', 71: '123 202 612 502',
-  72: '202 524 732', 73: '402 603 012', 74: '113 324 453 043 502 102 312',
-  75: '554 212 302 012', 76: '033 102 302 602', 77: '633 524 502 202 303',
-  78: '414 223 554 402 202 512', 79: '254 302 602 012', 80: '424 633 513 403 033',
-  81: '554 402 102 603', 82: '713 502 112 522', 83: '514 633 403 322 603',
-  84: '523 214 334 244 512 712 402', 85: '302 312 502', 86: '723 653 502 203 322',
-  87: '414 623 022 202 302', 88: '702 203 522', 89: '053 112 612 012',
-  90: '043 723 202 002 212', 91: '313 524 713 412 022 103', 92: '212 512 622',
-  93: '254 103 212 302', 94: '253 402 602 712', 95: '323 513 633 124 343 402 602 213',
-  96: '633 334 202 402 412', 97: '613 554 602 102 732', 98: '213 102 603 112',
-  99: '524 503 012 302', 100: '113 402 602 202',
+  36: '513 324 553 502 412 303 532 012 442 362', 37: '633 402 412 712 314 123 042 353', 38: '353 522 422 202 712 103 632 342',
+  39: '443 633 702 522 203 413 122 532 002', 40: '423 053 202 512 602 633 333 702 262', 41: '424 653 602 512 522 722 403 032 533',
+  42: '602 402 312 222 522 042 342', 43: '713 314 203 122 502 012 512 622 322', 44: '602 002 302 313 232 332 142',
+  45: '254 043 512 402 332 524 002 713 303', 46: '444 402 002 602 612 712 262 162', 47: '424 514 312 602 403 612 122 322 343',
+  48: '302 413 423 102 602 332 052', 49: '753 412 502 122 612 022 203 532', 50: '314 534 512 332 722 403 432 242 252',
+  51: '633 653 344 103 602 302 622 323 332 142', 52: '413 723 522 112 702 503 303 352 362', 53: '553 502 512 712 302 722 322 103',
+  54: '343 534 502 302 412 513 113 552 462', 55: '723 302 102 602 312 212 424 143', 56: '354 202 222 142 752 152 052 563',
+  57: '533 402 612 303 214 603 022 342', 58: '033 444 202 603 303 723 424 242 462', 59: '114 412 602 322 503 423 303 732',
+  60: '343 414 502 712 012 103 512 332 303', 61: '202 402 012 612 712 422 332', 62: '113 712 102 722 402 422 032 332',
+  63: '324 313 502 523 103 403 443 052', 64: '713 154 602 412 212 302 322 533 232', 65: '102 502 303 002 702 423 442',
+  66: '234 102 403 612 603 222 012 522', 67: '323 124 443 144 402 202 603 303 002 622 062', 68: '202 402 213 412 012 422 522',
+  69: '633 502 202 412 122 022 722 103', 70: '214 102 612 312 112 512 523 503', 71: '123 202 612 502 213 012 443 362',
+  72: '202 524 732 442 323 662 563', 73: '402 603 012 412 313 322 523', 74: '113 324 453 043 502 102 312 142 732 343 252',
+  75: '554 212 302 012 503 022 032 522', 76: '033 102 302 602 322 722 523 252', 77: '633 524 502 202 303 413 023 722 324',
+  78: '414 223 554 402 202 512 532 442 113 622', 79: '254 302 602 012 403 423 614 722', 80: '424 633 513 403 033 103 652 553 443',
+  81: '554 402 102 603 513 112 522 213', 82: '713 502 112 522 613 432 732 343', 83: '514 633 403 322 603 123 103 142 062',
+  84: '523 214 334 244 512 712 402 632 722 732 052', 85: '302 312 502 212 112 614 033', 86: '723 653 502 203 322 422 613 522 242',
+  87: '414 623 022 202 302 002 323 433 722', 88: '702 203 522 732 502 403 002', 89: '053 112 612 012 313 403 712 432',
+  90: '043 723 202 002 212 313 503 622 233', 91: '313 524 713 412 022 103 323 033 252 153', 92: '212 512 622 403 103 524 732',
+  93: '254 103 212 302 512 322 722 132', 94: '253 402 602 712 203 332 732 012', 95: '323 513 633 124 343 402 602 213 432 524 552 242',
+  96: '633 334 202 402 412 712 622 522 424', 97: '613 554 602 102 732 514 424 214 403', 98: '213 102 603 112 623 303 222 452',
+  99: '524 503 012 302 313 702 532 342', 100: '113 402 602 202 212 462 663',
 };
 
 function buildMosaic(lvl, seed) {
@@ -1932,6 +1933,19 @@ function buildLevel(lvl) {
       gun.iceVisual = 1;
     }
   }
+  // Horizontal pairs must leave together, so reserve two pads before tapping.
+  const extraPairs = {
+    38: '40', 40: '40 36', 44: '55', 45: '10', 52: '10 06 56', 54: '10',
+    55: '66', 64: '10', 67: '56', 72: '30', 75: '00', 77: '16',
+    78: '46', 80: '60 52', 82: '66', 84: '34', 85: '00', 92: '16',
+    95: '10', 96: '00', 97: '66', 100: '16',
+  }[lvl];
+  if (extraPairs) {
+    for (const [i, cell] of extraPairs.split(' ').entries()) {
+      const [c, r] = [...cell].map(Number);
+      queue[c][r].linkId = queue[c + 1][r].linkId = 10 + i;
+    }
+  }
   pumpTunnels(false);
   revealAccessibleMysteries(false);
 
@@ -1941,6 +1955,7 @@ function buildLevel(lvl) {
   maxSlots = BASE_SLOTS;
   slots = Array(MAX_SLOTS).fill(null);
   boosters = { slot: 1, smash: 2, fan: 2 };
+  hammer = null;
   aircraft = null;
   selectingAir = false;
   bullets = [];
@@ -2123,6 +2138,7 @@ function revealAccessibleMysteries(withFx = true) {
 // INTERACTION: Launching exact tapped cannon (supports side & top corridors!)
 // ============================================================
 function tryLaunchFromQueue(col, row) {
+  if (hammer) return false;
   if (status !== 'play') return false;
   if (col < 0 || col >= qCols || row < 0 || row >= qRows) return false;
   const tun = tunnels[col]?.[row];
@@ -2291,78 +2307,125 @@ function useExtraSlot() {
   showHint('Открыт 8-й слот!');
 }
 
+// Each strike consumes only matching ammunition. Ground fire pauses until
+// the last strike so planned targets cannot change underneath the hammer.
+const SWING = 0.38, CONTACT = 0.25;
 function useSmashBooster() {
-  if (aircraft || selectingAir) return;
-  if (status !== 'play') return;
-  if (boosters.smash <= 0) {
-    sfxError();
-    showHint('Усилитель закончился');
-    return;
-  }
+  if (status !== 'play' || hammer || selectingAir || aircraft) return false;
+  if (!boosters.smash) { sfxError(); showHint('Молотки закончились'); return false; }
   settleInFlight();
-  if (remainingVoxels <= 0) { triggerWin(); return; }
-  let targetColor = 0;
-  for (let i = 0; i < maxSlots; i++) {
-    if (slots[i] && slots[i].cannon.ammo > 0) {
-      if (slots[i].stuck) { targetColor = slots[i].cannon.color; break; }
-      if (!targetColor) targetColor = slots[i].cannon.color;
-    }
-  }
-  const { byColor } = getExposedMap();
-  if (!targetColor) {
-    let bestLen = 0;
-    for (const c of Object.keys(byColor)) {
-      if (byColor[c].length > bestLen) { bestLen = byColor[c].length; targetColor = +c; }
-    }
-  }
-  if (!targetColor) return;
+  if (!remainingVoxels) { triggerWin(); return false; }
 
+  const { byColor, list } = getExposedMap();
+  const loaded = slots.filter(s => s && s.cannon.ammo > 0);
+  const owner = loaded.find(s => !byColor[s.cannon.color]) || loaded[0];
+  const color = owner ? owner.cannon.color : list.reduce((best, p) =>
+    byColor[p.color].length > byColor[best.color].length ? p : best).color;
+  let left = owner ? owner.cannon.ammo : Math.round(W * H * 0.46);
+  const targets = [];
+  // Visit the nearest layer in every lane before looking deeper.
+  for (let d = 0; d < D && left; d++) {
+    for (let c = 0; c < W && left; c++) {
+      const pillar = columns[c].at(-1 - d);
+      if (pillar?.color !== color) continue;
+      const amount = Math.min(left, pillar.h);
+      targets.push({ c, pillar, amount });
+      left -= amount;
+    }
+  }
+  if (!targets.length) return false;
   boosters.smash--;
+  draggingOrbit = false;
+  hammer = { owner, color, targets, hits: 0, age: 0, destroyed: 0,
+    swings: Math.min(3, targets.length), point: null };
+  deadlockTimer = 0;
   sfxBooster();
-  shakeTime = 0.24;
+  return true;
+}
 
-  // Remove proportional chunk of targetColor micro-cubes from front-most occurrences across columns!
-  let blasted = 0;
-  const maxBlast = Math.round(H * W * 0.46);
-  const cmB = cannonMetrics();
-  for (let pass = 0; pass < 5 && blasted < maxBlast; pass++) {
-    for (let c = 0; c < W && blasted < maxBlast; c++) {
-      const col = columns[c];
-      for (let k = col.length - 1; k >= 0 && blasted < maxBlast; k--) {
-        if (col[k].color === targetColor) {
-          const take = Math.min(col[k].h, maxBlast - blasted);
-          const wx = c - W * 0.5 + 0.5;
-          const wz = (D - col.length + k) - D * 0.5 + 0.5;
-          if (c % 2 === 0) {
-            const pt = project3D(wx, cmB.muzzleY, wz);
-            spawnLiquidSplash(pt.x, pt.y, targetColor, 3);
-            spawn3DDebris(wx, cmB.muzzleY, wz, targetColor, 1);
-          }
+function hammerPoint({ c, pillar }) {
+  const lane = columns[c];
+  return { x: c + 0.5 - W / 2, y: pillar.h,
+    z: D / 2 - lane.length + lane.indexOf(pillar) + 0.5 };
+}
 
-          col[k].h -= take;
-          remainingVoxels -= take;
-          blasted += take;
-          if (col[k].h <= 0) {
-            col.splice(k, 1);
-            if (col.length > 0) colSlide[c] = Math.max(-1.8, (colSlide[c] || 0) - 0.9);
-          } else if (k === col.length - 1) {
-            colDrop[c] = 0.85;
-          }
-          meshDirty = true;
-          break;
-        }
-      }
+function stepHammer(dt) {
+  const h = hammer;
+  h.age += dt;
+  if (h.hits < h.swings && h.age >= h.hits * SWING + CONTACT) {
+    const n = Math.ceil(h.targets.length / (h.swings - h.hits));
+    h.point = hammerPoint(h.targets[0]);
+    let damage = 0;
+    for (const target of h.targets.splice(0, n)) {
+      const { c, pillar, amount } = target;
+      const lane = columns[c], k = lane.indexOf(pillar);
+      const point = hammerPoint(target);
+      spawn3DDebris(point.x, point.y, point.z, h.color, 3);
+      pillar.h -= amount;
+      if (!pillar.h) lane.splice(k, 1);
+      damage += amount;
     }
+    h.hits++;
+    h.destroyed += damage;
+    remainingVoxels -= damage;
+    meshDirty = true;
+    shakeTime = 0.14;
+    haptic(24);
+    playTone(190, 0.13, 'triangle', 0.12, -145);
+    if (h.owner) {
+      h.owner.cannon.ammo -= damage;
+      if (!h.owner.cannon.ammo) finishSlot(slots.indexOf(h.owner));
+    } else {
+      reconcileAmmo({ [h.color]: damage });
+    }
+    if (!remainingVoxels) { hammer = null; triggerWin(); return; }
   }
-
-  if (blasted > 0) {
-    reconcileAmmo({ [targetColor]: blasted });
+  if (h.age >= SWING * h.swings) {
+    hammer = null;
     deadlockTimer = 0;
-    showHint(`Молот разбил ${blasted} вокселей!`);
+    showHint('Разбито ' + h.destroyed + ' куб.');
   }
 }
 
+function drawHammer() {
+  const h = hammer;
+  if (!h) return;
+  const elapsed = h.age % SWING;
+  const hit = h.hits > Math.floor(h.age / SWING);
+  const point = hit ? h.point : hammerPoint(h.targets[0]);
+  const p = project3D(point.x, point.y, point.z);
+  const lift = hit ? (elapsed - CONTACT) / (SWING - CONTACT) : 1 - (elapsed / CONTACT) ** 3;
+  const size = Math.min(38, layout.tileSize * 0.85);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(size, size);
+  ctx.strokeStyle = hit ? '#fff5ab' : '#ffce35';
+  ctx.lineWidth = 0.075;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 0.5 + lift, 0.21 + lift * 0.55, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.translate(0, -lift * 1.6);
+  ctx.rotate(0.85 * lift);
+  const part = (x,y,w,height,fill) => {
+    drawRoundedRect(x,y,w,height,0.09);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = '#592c15';
+    ctx.stroke();
+  };
+  part(0,-0.53,1.48,0.32,'#ce6c21');
+  const gold = ctx.createLinearGradient(0,-0.8,0,0);
+  gold.addColorStop(0,'#fffac3');
+  gold.addColorStop(0.4,'#ffdd38');
+  gold.addColorStop(1,'#ed8b00');
+  part(-0.39,-0.82,0.78,0.82,gold);
+  part(-0.49,-0.21,0.98,0.21,gold);
+  part(-0.49,-0.93,0.98,0.21,gold);
+  ctx.restore();
+}
+
 function useFanBooster() {
+  if (hammer) return;
   if (status !== 'play' || aircraft) return;
   if (boosters.fan <= 0) { sfxError(); return; }
   selectingAir = !selectingAir;
@@ -2815,7 +2878,7 @@ function settleInFlight() {
 function step(dt) {
   if (status === 'menu' || status === 'offer' || status === 'lose' || status === 'retry') return;
   timeSec += dt;
-  zoomLerp += ((zoomedOut || aircraft ? 1 : 0) - zoomLerp) * Math.min(1, dt * 8.0);
+  zoomLerp += ((zoomedOut || aircraft || hammer ? 1 : 0) - zoomLerp) * Math.min(1, dt * 8.0);
   if (!draggingOrbit && !zoomedOut) targetOrbitYaw *= Math.pow(0.05, dt);
   orbitYaw += (targetOrbitYaw - orbitYaw) * Math.min(1, dt * 10.0);
   if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
@@ -2849,13 +2912,14 @@ function step(dt) {
   }
   if (anyVoxelAnim) meshDirty = true;
 
-  if (status === "play") stepAircraft(dt);
+  if (status === 'play' && hammer) stepHammer(dt);
+  if (status === 'play') stepAircraft(dt);
   let activeOccupied = 0;
   let anyCanFire = false;
   const anyInFlight = bullets.length > 0;
   const cm = cannonMetrics();
 
-  if (status === 'play') {
+  if (status === 'play' && !hammer) {
     for (let i = 0; i < maxSlots; i++) {
       const s = slots[i];
       if (!s) continue;
@@ -3666,7 +3730,7 @@ function drawBoosters() {
   items.forEach((b, i) => {
     const x = boostX + i * (boostSize + boostGap);
     const y = boostY;
-    const disabled = b.locked || b.count <= 0 || (aircraft && i > 0) || (selectingAir && i !== 2);
+    const disabled = !!hammer || b.locked || b.count <= 0 || (aircraft && i > 0) || (selectingAir && i !== 2);
     const cx = x + boostSize / 2;
     const cy = y + boostSize / 2;
     const r = boostSize * 0.29;
@@ -4165,12 +4229,14 @@ function render() {
   drawBoosters();
   drawQueueGrid();
   drawAir();
+  drawHammer();
 }
 
 // ============================================================
 // INPUT HANDLING (Taps + Gentle 3D Drag-Orbit Peek!)
 // ============================================================
 function onPointerDown(e) {
+  if (hammer) return;
   ensureAudio();
   if (status !== 'play') return;
   const rect = canvas.getBoundingClientRect();
@@ -4352,7 +4418,7 @@ if (typeof window !== 'undefined') {
     getState: () => ({
       level, W, D, H, totalVoxels, remainingVoxels,
       qCols, qRows, queue, buried, tunnels, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
-      columns, aircraft, selectingAir, boosters, layout,
+      columns, aircraft, hammer, selectingAir, boosters, layout,
     }),
   };
 }
