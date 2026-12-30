@@ -51,6 +51,10 @@ function checkBalance(S) {
   }
   for (const gun of [...S.queue.flat(), ...S.buried.flat(2)]) if (gun) add(gun.color, -gun.ammo);
   for (const slot of S.slots) if (slot) add(slot.cannon.color, -slot.cannon.ammo);
+  if (S.aircraft) {
+    const gun = S.aircraft.owner.cannon;
+    add(gun.color, -gun.ammo);
+  }
   for (const shot of S.bullets) add(shot.color, -1);
   assert.equal(cubes, S.remainingVoxels);
   for (const [color, delta] of balance) assert.equal(delta, 0, 'ammo mismatch for color ' + color);
@@ -135,16 +139,52 @@ function regressions() {
   cb.useExtraSlot();
   assert.equal(cb.getState().maxSlots, 8);
   assert(cb.tryLaunchFromQueue(2, 0));
-  for (const boost of [cb.useFanBooster, cb.useSmashBooster]) {
+  {
     tick(90);
     const before = cb.getState();
     assert(before.bullets.length);
-    boost();
+    cb.useSmashBooster();
     const after = cb.getState();
     assert(after.remainingVoxels < before.remainingVoxels);
     assert.equal(after.bullets.length, 0);
     checkBalance(after);
   }
+  cb.buildLevel(36);
+  const start = cb.getState();
+  cb.useFanBooster();
+  assert(cb.getState().selectingAir);
+  assert(!cb.liftGun(-1, -1));
+  cb.useFanBooster();
+  assert.equal(start.boosters.fan, 2);
+  assert(!cb.getState().selectingAir);
+  const c = start.queue.findIndex(q => q.some(g => g?.ice));
+  const r = start.queue[c].findIndex(g => g?.ice);
+  const gun = start.queue[c][r], ammo = gun.ammo;
+  cb.useFanBooster();
+  assert(cb.liftGun(c, r));
+  assert.equal(start.boosters.fan, 1);
+  tick(60);
+  assert.equal(cb.getState().remainingVoxels, start.remainingVoxels);
+  assert(cb.getState().bullets.every(b => b.air && b.color === gun.color));
+  checkBalance(cb.getState());
+  tick(2200);
+  assert(!cb.getState().aircraft);
+  assert.equal(cb.getState().remainingVoxels, start.remainingVoxels - ammo);
+  assert.equal(cb.getState().clearedCannons, 1);
+  checkBalance(cb.getState());
+  assert(cb.tryLaunchFromQueue(0,0));
+  tick(60);
+  cb.useFanBooster();
+  assert(cb.liftGun(0,-1));
+  assert(!cb.getState().slots[0]);
+  assert(cb.tryLaunchFromQueue(1,0));
+  tick(150);
+  checkBalance(cb.getState());
+  tick(2200);
+  checkBalance(cb.getState());
+  assert(!cb.getState().aircraft);
+  assert.equal(cb.getState().boosters.fan,0);
+  cb.buildLevel(4);
   console.log('OK: impact timing, reservations, sweep, hatches, boosters');
 }
 regressions();
@@ -365,12 +405,15 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
         }
       }
       S = cb.getState();
-      if (!unassisted && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
+      if (!unassisted && !S.aircraft && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
         if (S.maxSlots < 8) cb.useExtraSlot();
         else {
           const before = S.remainingVoxels;
           cb.useSmashBooster();
-          if (cb.getState().remainingVoxels === before) cb.useFanBooster();
+          if (cb.getState().remainingVoxels === before && S.boosters.fan) {
+            const pad = S.slots.findIndex(s => s && s.cannon.ammo > 0);
+            if (pad >= 0) { cb.useFanBooster(); cb.liftGun(pad, -1); }
+          }
         }
       }
     }
@@ -379,7 +422,7 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
     if (S.bullets.length > maxBulletsInAir) maxBulletsInAir = S.bullets.length;
     if (ticks % 120 === 0) checkBalance(S);
     for (const b of S.bullets) {
-      if (Math.abs(b.fy - b.ty) > 1e-6) {
+      if (!b.air && Math.abs(b.fy - b.ty) > 1e-6) {
         throw new Error(`Level ${lv}: non-horizontal bullet detected! fy=${b.fy}, ty=${b.ty}`);
       }
     }
