@@ -689,7 +689,7 @@ let zoomLerp = 0;
 let orbitYaw = 0;
 let targetOrbitYaw = 0;
 let draggingOrbit = false;
-let dragLastX = 0;
+let orbitGesture = null;
 
 let hitCombo = 0;
 let lastHitTime = 0;
@@ -1294,7 +1294,7 @@ function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
-// Shared 3D geometry metrics matching original video scale (32-col front wall + 8 plump cat-eared blasters!)
+// Keep the pad and tap areas independent of the compact blaster model.
 function slotWorldSpan() {
   const xStart = -W * 0.53;
   const xEnd   =  W * 0.25;
@@ -1305,37 +1305,35 @@ function slotWorldSpan() {
 
 function cannonMetrics() {
   const { stepW } = slotWorldSpan();
-  const baseS = stepW * 0.35;
+  const baseS = stepW * 0.275;
   return {
     stepW,
     baseS,
     padHW: stepW * 0.44,
     padHD: stepW * 0.48,
-    muzzleY: 0.05 + baseS * 0.96,
-    muzzleDist: baseS * 2.05,
+    muzzleY: 0.05 + baseS * 1.23,
+    muzzleDist: baseS * 1.68,
     badgeY: 0.05 + baseS * 0.42,
     badgeZ: baseS * 1.05,
   };
 }
 
-// Render a large, beefy 3D glossy vinyl machine-gun blaster aiming strictly in the horizontal plane!
+// Rounded short-barrel blaster with horizontal aiming.
 function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, scaleMul = 1.0) {
   const rgb = COL_RGB01[colorIdx];
-  const darkRgb = [rgb[0] * 0.68, rgb[1] * 0.68, rgb[2] * 0.72];
-  const hiRgb = [Math.min(1, rgb[0] * 1.15 + 0.08), Math.min(1, rgb[1] * 1.15 + 0.08), Math.min(1, rgb[2] * 1.15 + 0.08)];
-  const boreRgb = [0.09, 0.05, 0.19];
+  const darkRgb = [rgb[0] * 0.72, rgb[1] * 0.72, rgb[2] * 0.74];
+  const boreRgb = [0.11, 0.06, 0.22];
 
-  const cm = cannonMetrics();
-  const baseS = cm.baseS * scaleMul;
+  const baseS = cannonMetrics().baseS * scaleMul;
   const bounce = Math.sin(landBounce * Math.PI);
-  const sqX = 1.0 + recoil * 0.07 + bounce * 0.15;
-  const sqY = 1.0 - recoil * 0.05 - bounce * 0.13;
-  const sqZ = 1.0 - recoil * 0.08 + bounce * 0.12;
+  const sqX = 1.0 + recoil * 0.08 + bounce * 0.16;
+  const sqY = 1.0 - recoil * 0.07 - bounce * 0.14;
+  const sqZ = 1.0 - recoil * 0.09 + bounce * 0.12;
 
-  // Horizontal-plane recoil kick straight back along barrel axis
-  const rx = wx + Math.sin(aimYaw) * recoil * (baseS * 0.18);
-  const rz = wz + Math.cos(aimYaw) * recoil * (baseS * 0.18);
-  const ry = wy + baseS * 1.04 + Math.sin(bob) * (baseS * 0.025);
+  // Recoil slides slightly backward along its facing vector
+  const rx = wx + Math.sin(aimYaw) * recoil * baseS * 0.14;
+  const rz = wz + Math.cos(aimYaw) * recoil * baseS * 0.14;
+  const ry = wy + baseS * 1.15 + Math.sin(bob) * baseS * 0.025;
 
   const cosA = Math.cos(aimYaw), sinA = Math.sin(aimYaw);
   const toW = (lx, ly, lz) => [
@@ -1344,41 +1342,29 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
     rz + (-lx * sinA + lz * cosA) * baseS,
   ];
 
-  // 1. Large plump 3D armored vinyl torso
-  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.18 * sqX, baseS * 1.02 * sqY, baseS * 1.15 * sqZ), rgb, 1.0);
+  // 1. Plump 3D rounded cube torso
+  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.15 * sqX, baseS * 1.02 * sqY, baseS * 1.12 * sqZ), rgb, 1.0);
 
-  // 2. 4 sturdy 3D grip paws on the pad
-  const pawCoords = [[-0.72, -0.92, -0.60], [0.72, -0.92, -0.60], [-0.72, -0.92, 0.60], [0.72, -0.92, 0.60]];
+  // 2. 4 cute 3D stubby paws underneath
+  const pawCoords = [[-0.68, -0.92, -0.58], [0.68, -0.92, -0.58], [-0.68, -0.92, 0.58], [0.68, -0.92, 0.58]];
   for (const [lx, ly, lz] of pawCoords) {
     const [px, py, pz] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.36, baseS * 0.29, baseS * 0.36), darkRgb, 0.85);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.34, baseS * 0.28, baseS * 0.34), darkRgb, 0.85);
   }
 
-  // 3. 2 chunky 3D vinyl ears/crests on upper back corners
-  const earCoords = [[-0.70, 1.02, 0.24], [0.70, 1.02, 0.24]];
+  // 3. 2 cute 3D rounded vinyl ears on upper back corners
+  const earCoords = [[-0.68, 1.02, 0.24], [0.68, 1.02, 0.24]];
   for (const [lx, ly, lz] of earCoords) {
     const [ex, ey, ez] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.36, baseS * 0.48, baseS * 0.34), rgb, 1.0);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.34, baseS * 0.46, baseS * 0.32), rgb, 1.0);
   }
 
-  // 4. Heavy-duty horizontal machine-gun barrel assembly (mantlet collar + twin gatling barrels + heavy muzzle brake)
-  const recoilShift = recoil * 0.16;
-  const [cx, cy, cz] = toW(0, -0.08, -0.82 + recoilShift * 0.5);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(cx, cy, cz, aimYaw, baseS * 0.74, baseS * 0.64, baseS * 0.38), darkRgb, 0.95);
-
-  // Main heavy horizontal barrel + twin side machine-gun cooling/gatling tubes
-  const [bx, by, bz] = toW(0, -0.08, -0.95 + recoilShift);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.60, baseS * 0.56, baseS * 1.12), rgb, 1.08);
-  for (const side of [-0.36, 0.36]) {
-    const [sx, sy, sz] = toW(side, -0.06, -0.92 + recoilShift);
-    drawToyPart(TOY_MESH.barrel, makeModelMat(sx, sy, sz, aimYaw, baseS * 0.22, baseS * 0.22, baseS * 1.04), hiRgb, 1.1);
-  }
-
-  // Flared front muzzle brake collar & deep dark recessed bore
-  const [fx, fy, fz] = toW(0, -0.08, -1.84 + recoilShift);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(fx, fy, fz, aimYaw, baseS * 0.68, baseS * 0.64, baseS * 0.28), hiRgb, 1.15);
-  const [mx, my, mz] = toW(0, -0.08, -2.14 + recoilShift);
-  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.44, baseS * 0.40, baseS * 0.14), boreRgb, 0.1);
+  // 4. Protruding 3D cylindrical cannon snout pointing straight toward the voxel wall (-Z local)
+  const [bx, by, bz] = toW(0, 0.08, -0.82);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, 1.05);
+  // Dark recessed barrel bore
+  const [mx, my, mz] = toW(0, 0.08, -1.68);
+  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.36, baseS * 0.36, baseS * 0.14), boreRgb, 0.1);
 }
 
 function renderGL() {
@@ -1750,6 +1736,7 @@ function buildLevel(requestedLevel) {
   zoomedOut = false;
   zoomLerp = 0;
   draggingOrbit = false;
+  orbitGesture = null;
   orbitYaw = 0;
   targetOrbitYaw = 0;
   meshDirty = true;
@@ -2416,6 +2403,7 @@ function useSmashBooster() {
   if (!targets.length) return false;
   boosters.smash--;
   draggingOrbit = false;
+  orbitGesture = null;
   hammer = { owner, color, targets, hits: 0, age: 0, destroyed: 0,
     swings: Math.min(3, targets.length), point: null };
   deadlockTimer = 0;
@@ -2562,6 +2550,7 @@ function useFanBooster() {
   if (boosters.fan <= 0) { sfxError(); return; }
   selectingAir = !selectingAir;
   draggingOrbit = false;
+  orbitGesture = null;
   hideHint();
 }
 
@@ -3427,16 +3416,12 @@ function computeLayout() {
   const botLimit = gridY - 12;
   const availH = Math.max(180, botLimit - topMargin);
 
-  let dist;
-  if (aspect < 0.65 && zoomLerp < 0.5) {
-    // Exact mobile portrait scale from video: front 32-column wall spans ~94% of screen width (x ≈ 3%..97%)!
-    const wantFrontSpan = cw * (0.94 - zoomLerp * 0.26);
-    dist = d0 * (frontSpanPx / wantFrontSpan);
-  } else {
-    const targetW = cw * (0.92 - zoomLerp * 0.20);
-    const targetH = availH * (0.96 - zoomLerp * 0.16);
-    dist = d0 * Math.max(probeW / targetW, probeH / targetH);
-  }
+  // Blend continuously between the front-wall view and the whole board.
+  const targetW = cw * (0.92 - zoomLerp * 0.20);
+  const targetH = availH * (0.96 - zoomLerp * 0.16);
+  const fit = d0 * Math.max(probeW / targetW, probeH / targetH);
+  const close = d0 * frontSpanPx / (cw * 0.94);
+  let dist = aspect < 0.65 ? close + (fit - close) * zoomLerp : fit;
 
   // Step 2: Anchor front firing wall & all 8 diagonal pads right above boosters and queue grid!
   let res = makeMvp(dist, tx, ty, tz);
@@ -3670,66 +3655,60 @@ function drawCannonMascot(x, y, size, colorIdx, ammo, opts = {}) {
       drawOutlinedText(txt, 1, 8, fs, '#ffffff', '#22174a', 4.8);
     }
   } else {
-    // Larger, bolder 3D machine-gun character filling ~85% of the white ceramic tile!
-    ctx.fillStyle = 'rgba(30, 22, 74, 0.17)';
-    drawRoundedRect(-18.2, -9.5, 36.4, 28.5, 8.2);
+    // Crisp plump 3D cannon sitting cleanly inside pure white ceramic tile
+    ctx.fillStyle = 'rgba(30, 22, 74, 0.16)';
+    drawRoundedRect(-16, -8.5, 32, 26, 7.5);
     ctx.fill();
 
-    // Beefy twin-ribbed machine-gun barrel assembly at top center
-    ctx.fillStyle = s.dark;
-    drawRoundedRect(-9.2, -19.2, 3.2, 7.5, 1.5);
-    ctx.fill();
-    drawRoundedRect(6.0, -19.2, 3.2, 7.5, 1.5);
-    ctx.fill();
-
-    const sg = ctx.createLinearGradient(-7.5, -20.5, 7.5, -12);
+    // Cute rounded barrel nub at top center
+    const sg = ctx.createLinearGradient(-6, -19, 6, -12);
     sg.addColorStop(0, s.hi);
-    sg.addColorStop(0.58, s.base);
+    sg.addColorStop(0.6, s.base);
     sg.addColorStop(1, s.left);
     ctx.fillStyle = sg;
-    drawRoundedRect(-7.6, -20.4, 15.2, 10.0, 4.4);
+    drawRoundedRect(-6.5, -18.5, 13, 8.5, 4);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.48)';
-    drawRoundedRect(-4.8, -19.1, 9.6, 2.6, 1.3);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    drawRoundedRect(-4, -17.3, 8, 2.4, 1.2);
     ctx.fill();
 
-    // Chunky rounded ear crests
+    // Cute rounded ear bumps
     ctx.fillStyle = s.top;
     ctx.beginPath();
-    ctx.ellipse(-12.4, -14.8, 3.5, 4.4, -0.22, 0, Math.PI * 2);
-    ctx.ellipse(12.4, -14.8, 3.5, 4.4, 0.22, 0, Math.PI * 2);
+    ctx.ellipse(-10.5, -14, 3.1, 4.0, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(10.5, -14, 3.1, 4.0, 0.22, 0, Math.PI * 2);
     ctx.fill();
 
     // Thick 3D front vertical bevel skirt
-    const skirtG = ctx.createLinearGradient(0, 4, 0, 18.5);
+    const skirtG = ctx.createLinearGradient(0, 4, 0, 17);
     skirtG.addColorStop(0, s.right);
     skirtG.addColorStop(1, s.leftBot);
     ctx.fillStyle = skirtG;
-    drawRoundedRect(-18.2, -7.2, 36.4, 25.4, 8.2);
+    drawRoundedRect(-16, -6.5, 32, 23, 7.5);
     ctx.fill();
 
     // Glossy domed top face
-    const faceG = ctx.createLinearGradient(0, -15, 0, 12);
+    const faceG = ctx.createLinearGradient(0, -14, 0, 11);
     faceG.addColorStop(0, s.topHi);
     faceG.addColorStop(0.45, s.base);
     faceG.addColorStop(1, s.right);
     ctx.fillStyle = faceG;
-    drawRoundedRect(-18.2, -15.0, 36.4, 27.2, 8.2);
+    drawRoundedRect(-16, -14, 32, 25, 7.5);
     ctx.fill();
 
     // Top glossy cushion highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-    drawRoundedRect(-14.2, -12.4, 28.4, 7.6, 3.8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    drawRoundedRect(-12.5, -11.5, 25, 7, 3.5);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(28, 20, 68, 0.20)';
-    ctx.lineWidth = 1.25;
-    drawRoundedRect(-18.2, -15.0, 36.4, 33.2, 8.2);
+    ctx.strokeStyle = 'rgba(28, 20, 68, 0.18)';
+    ctx.lineWidth = 1.2;
+    drawRoundedRect(-16, -14, 32, 30.5, 7.5);
     ctx.stroke();
 
     if (opts.readyGlow) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${(opts.readyGlow * 0.22).toFixed(2)})`;
-      drawRoundedRect(-16.2, -13.5, 32.4, 11, 5);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(opts.readyGlow * 0.20).toFixed(2)})`;
+      drawRoundedRect(-14.5, -12.5, 29, 10, 4.5);
       ctx.fill();
     }
   }
@@ -3826,7 +3805,7 @@ function drawFiringSlots() {
         drawX = startPt.x + (to.x - startPt.x) * ease;
         drawY = startPt.y + (drawY - startPt.y) * ease - Math.sin(hp * Math.PI) * 38;
       }
-      drawCannonMascot(drawX, drawY, layout.slotUnit * 1.08, s.cannon.color, s.cannon.ammo, {
+      drawCannonMascot(drawX, drawY, layout.slotUnit * 0.86, s.cannon.color, s.cannon.ammo, {
         facingSlab: p >= 0.45,
         recoil: 0,
         muzzleFlash: 0,
@@ -3838,7 +3817,7 @@ function drawFiringSlots() {
       }
     } else if (!gl) {
       // Fallback 2D cannon only if WebGL is unavailable
-      drawCannonMascot(to.x, to.y - layout.slotUnit * 0.25 + Math.sin(s.bob) * 1.2, layout.slotUnit * 1.12, s.cannon.color, s.cannon.ammo, {
+      drawCannonMascot(to.x, to.y - layout.slotUnit * 0.25 + Math.sin(s.bob) * 1.2, layout.slotUnit * 0.88, s.cannon.color, s.cannon.ammo, {
         facingSlab: true,
         recoil: s.recoil,
         muzzleFlash: s.muzzleFlash,
@@ -4152,7 +4131,7 @@ function drawQueueGrid() {
 
       if (cn.mystery) {
         // Confetti-dotted pastel mystery tile + bold violet '?' matching original screenshots!
-        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.96, IDX.W, null, { facingSlab: false });
+        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.87, IDX.W, null, { facingSlab: false });
         const dots = [['#ff6fb5', -9, -6], ['#3cc8ff', 10, -5], ['#ffd93b', -8, 8], ['#44db4a', 9, 7]];
         for (const [dc, dx, dy] of dots) {
           ctx.fillStyle = dc;
@@ -4172,7 +4151,7 @@ function drawQueueGrid() {
         const yOff = (unlocked ? 1.6 : 2.4) + bobY + ry * rise * (tileSize + gap) * 0.82;
         const riseX = rx * rise * (tileSize + gap) * 0.82;
 
-        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.97 - rise * 0.14), cn.color, cn.ammo, {
+        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.86 - rise * 0.12), cn.color, cn.ammo, {
           facingSlab: false,
           readyGlow,
         });
@@ -4407,6 +4386,7 @@ function render() {
 // INPUT HANDLING (Taps + Gentle 3D Drag-Orbit Peek!)
 // ============================================================
 function onPointerDown(e) {
+  if (e.isPrimary === false || e.button !== 0) return;
   if (hammer) return;
   ensureAudio();
   if (status !== 'play') return;
@@ -4466,24 +4446,31 @@ function onPointerDown(e) {
     }
   }
 
-  // 4. Dragging in the upper 3D area gently rotates the 3D camera to peek around the voxel sculpture!
-  if (py < gridY - 20) {
-    draggingOrbit = true;
-    dragLastX = px;
+  // On touch screens, reserve camera movement for the overview.
+  if (py < gridY - 20 && (zoomedOut || e.pointerType === 'mouse')) {
+    orbitGesture = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: targetOrbitYaw };
+    canvas.setPointerCapture?.(e.pointerId);
   }
 }
 
 function onPointerMove(e) {
-  if (!draggingOrbit) return;
-  const rect = canvas.getBoundingClientRect();
-  const px = e.clientX - rect.left;
-  const dx = px - dragLastX;
-  dragLastX = px;
-  targetOrbitYaw = Math.max(-0.42, Math.min(0.42, targetOrbitYaw + dx * 0.0055));
+  const g = orbitGesture;
+  if (!g || e.pointerId !== g.id || status !== 'play') return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (!draggingOrbit) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+    if (Math.abs(dy) > Math.abs(dx)) { onPointerUp(e); return; }
+    draggingOrbit = true;
+    g.x += Math.sign(dx) * 12;
+    g.yaw = targetOrbitYaw;
+  }
+  targetOrbitYaw = Math.max(-0.42, Math.min(0.42, g.yaw + (e.clientX - g.x) * 0.003));
 }
 
-function onPointerUp() {
+function onPointerUp(e) {
+  if (e?.pointerId != null && e.pointerId !== orbitGesture?.id) return;
   draggingOrbit = false;
+  orbitGesture = null;
 }
 
 // ============================================================
@@ -4554,9 +4541,12 @@ canvas.addEventListener('pointerdown', onPointerDown);
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
+canvas.addEventListener('lostpointercapture', onPointerUp);
+window.addEventListener('blur', onPointerUp);
 window.addEventListener('resize', resize);
 
 document.getElementById('btnZoom').addEventListener('click', (e) => {
+  onPointerUp();
   zoomedOut = !zoomedOut;
   e.currentTarget.classList.toggle('active', zoomedOut);
   if (!zoomedOut) targetOrbitYaw = 0;
@@ -4589,7 +4579,7 @@ if (typeof window !== 'undefined') {
     getState: () => ({
       level, W, D, H, totalVoxels, remainingVoxels,
       qCols, qRows, queue, buried, tunnels, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
-      columns, aircraft, hammer, selectingAir, boosters, layout, zoomedOut, zoomLerp,
+      columns, aircraft, hammer, selectingAir, boosters, layout, zoomedOut, zoomLerp, orbitYaw,
     }),
   };
 }

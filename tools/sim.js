@@ -23,7 +23,7 @@ const els = {};
 const store = {};
 const sandbox = {
   document: { getElementById: id => els[id] || (els[id] = el()), createElement: el },
-  window: { innerWidth: 390, innerHeight: 844, devicePixelRatio: 2, addEventListener() {} },
+  window: { innerWidth: 390, innerHeight: 844, devicePixelRatio: 2, addEventListener(type, fn) { this[type] = fn; } },
   localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = v) },
   navigator: {},
   performance: { now: () => 0 },
@@ -62,6 +62,30 @@ function checkBalance(S) {
 
 function regressions() {
   const tick = n => { for (let i = 0; i < n; i++) cb.step(0.01); };
+  cb.buildLevel(4);
+  const touch = (x, y = 160, id = 1) => ({
+    pointerType: 'touch', pointerId: id, button: 0, clientX: x, clientY: y,
+  });
+  const move = (x, y, id) => { sandbox.window.pointermove(touch(x, y, id)); tick(20); };
+  const zoom = () => { els.btnZoom.click({currentTarget:els.btnZoom}); tick(200); };
+  els.c.pointerdown(touch(160));
+  move(240);
+  sandbox.window.pointerup(touch(240));
+  assert.equal(cb.getState().orbitYaw, 0);
+  zoom();
+  assert.equal(cb.getState().zoomLerp, 1);
+  els.c.pointerdown(touch(160));
+  move(166);
+  move(240, 160, 2);
+  assert.equal(cb.getState().orbitYaw, 0);
+  move(240);
+  assert(cb.getState().orbitYaw > .1);
+  sandbox.window.pointercancel(touch(240));
+  move(60);
+  assert(cb.getState().orbitYaw > .1);
+  zoom();
+  assert.equal(cb.getState().zoomLerp, 0);
+  assert(Math.abs(cb.getState().orbitYaw) < 1e-6);
   cb.buildLevel(4);
   let s = cb.getState();
   const color = s.queue[0][0].color;
