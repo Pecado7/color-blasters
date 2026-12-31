@@ -1069,7 +1069,7 @@ function initGL() {
 
   // Build reusable 3D toy meshes once!
   TOY_MESH = {
-    body:   buildSuperEllipsoid(0.56, 14, 10),
+    body:   buildSuperEllipsoid(0.32, 16, 12),
     sphere: buildSuperEllipsoid(1.0,  12, 8),
     barrel: buildCylinderZ(14),
     cube:   buildUnitCube(),
@@ -1313,8 +1313,8 @@ function cannonMetrics() {
     padHD: stepW * 0.48,
     muzzleY: 0.05 + baseS * 1.23,
     muzzleDist: baseS * 1.68,
-    badgeY: 0.05 + baseS * 0.42,
-    badgeZ: baseS * 1.05,
+    badgeY: 0.05 + baseS * 1.06,
+    badgeZ: baseS * 0.46,
   };
 }
 
@@ -1333,7 +1333,7 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
   // Recoil slides slightly backward along its facing vector
   const rx = wx + Math.sin(aimYaw) * recoil * baseS * 0.14;
   const rz = wz + Math.cos(aimYaw) * recoil * baseS * 0.14;
-  const ry = wy + baseS * 1.15 + Math.sin(bob) * baseS * 0.025;
+  const ry = wy + baseS * 1.29 + Math.sin(bob) * baseS * 0.025;
 
   const cosA = Math.cos(aimYaw), sinA = Math.sin(aimYaw);
   const toW = (lx, ly, lz) => [
@@ -1343,27 +1343,27 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
   ];
 
   // 1. Plump 3D rounded cube torso
-  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.15 * sqX, baseS * 1.02 * sqY, baseS * 1.12 * sqZ), rgb, 1.0);
+  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.04 * sqX, baseS * .93 * sqY, baseS * 1.0 * sqZ), rgb, .12);
 
   // 2. 4 cute 3D stubby paws underneath
-  const pawCoords = [[-0.68, -0.92, -0.58], [0.68, -0.92, -0.58], [-0.68, -0.92, 0.58], [0.68, -0.92, 0.58]];
+  const pawCoords = [[-.62,-.95,-.58],[.62,-.95,-.58],[-.62,-.95,.7],[.62,-.95,.7]];
   for (const [lx, ly, lz] of pawCoords) {
     const [px, py, pz] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(px, py, pz, aimYaw, baseS * 0.34, baseS * 0.28, baseS * 0.34), darkRgb, 0.85);
+    drawToyPart(TOY_MESH.body, makeModelMat(px, py, pz, aimYaw, baseS * .34, baseS * .35, baseS * .37), darkRgb, .14);
   }
 
   // 3. 2 cute 3D rounded vinyl ears on upper back corners
-  const earCoords = [[-0.68, 1.02, 0.24], [0.68, 1.02, 0.24]];
+  const earCoords = [[-.75,.94,-.48],[.75,.94,-.48]];
   for (const [lx, ly, lz] of earCoords) {
     const [ex, ey, ez] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * 0.34, baseS * 0.46, baseS * 0.32), rgb, 1.0);
+    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * .246, baseS * .46, baseS * .28, 0, -lx*.32), rgb, .14);
   }
 
   // 4. Protruding 3D cylindrical cannon snout pointing straight toward the voxel wall (-Z local)
-  const [bx, by, bz] = toW(0, 0.08, -0.82);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, 1.05);
+  const [bx, by, bz] = toW(0, -0.06, -0.82);
+  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, .16);
   // Dark recessed barrel bore
-  const [mx, my, mz] = toW(0, 0.08, -1.68);
+  const [mx, my, mz] = toW(0, -0.06, -1.68);
   drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.36, baseS * 0.36, baseS * 0.14), boreRgb, 0.1);
 }
 
@@ -3547,171 +3547,59 @@ function traceProjectedPad(wx, wz, hw, hd, cornerFrac = 0.30, yOff = 0) {
 // ============================================================
 function drawCannonMascot(x, y, size, colorIdx, ammo, opts = {}) {
   const s = getShades(colorIdx);
-  const scale = size / 44;
+  const active = opts.facingSlab;
+  const lifted = active || opts.lifted;
+  const unit = size / 44;
+  const kick = opts.recoil || 0;
+  const bounce = Math.sin((opts.landBounce || 0) * Math.PI);
+  const face = lifted ? 6 : 10;
+  const bottom = active ? 11 : 19;
   ctx.save();
-  ctx.translate(x, y);
-
-  if (opts.recoil) {
-    ctx.translate(opts.recoil * 2.8 * scale, opts.recoil * 2.4 * scale);
-    ctx.scale(1 + opts.recoil * 0.06, 1 - opts.recoil * 0.06);
-  }
-  if (opts.landBounce) {
-    const b = Math.sin(opts.landBounce * Math.PI);
-    ctx.scale(1 + b * 0.14, 1 - b * 0.12);
-  }
-  ctx.scale(scale, scale);
-
-  if (opts.facingSlab) {
-    // 3/4 glossy vinyl cannon sitting on 3D perspective floor pad
-    ctx.fillStyle = 'rgba(12, 7, 38, 0.44)';
-    ctx.beginPath();
-    ctx.ellipse(2, 12.5, 16.5, 7.0, -0.36, 0, Math.PI * 2);
+  ctx.translate(x, y + kick * unit * 2);
+  ctx.scale(unit * (1 + bounce * .12), unit * (1 - bounce * .1));
+  function box(x,y,w,h,r,fill) {
+    drawRoundedRect(x,y,w,h,r);
+    ctx.fillStyle = fill;
     ctx.fill();
-
-    // 4 cute stubby vinyl paws
-    const paws = [[-9, 10], [-1, 13], [8.5, 10.5], [13, 6]];
-    for (const [px, py] of paws) {
-      const pg = ctx.createRadialGradient(px - 1.2, py - 1.5, 0.5, px, py, 4.8);
-      pg.addColorStop(0, s.base);
-      pg.addColorStop(1, s.dark);
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Back-left rounded ear
-    ctx.fillStyle = s.left;
-    ctx.beginPath();
-    ctx.ellipse(-6.5, -13.5, 4.6, 6.2, -0.35, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cylindrical cannon snout aiming up-left toward the 3D voxel wall
+  }
+  const skirt = ctx.createLinearGradient(0,face-2,0,bottom);
+  skirt.addColorStop(0,s.base);
+  skirt.addColorStop(.28,s.left);
+  skirt.addColorStop(1,s.leftBot);
+  box(-18, -11, 36, bottom+12, 4, 'rgba(29,23,46,.14)');
+  if (active) {
+    for (const x of [-14, 3]) box(x, 8, 11, 11, 4, skirt);
     ctx.save();
-    ctx.translate(-10.5, -7.5);
-    ctx.rotate(-0.62);
-    const bg = ctx.createLinearGradient(0, -7, 0, 7);
-    bg.addColorStop(0, s.hi);
-    bg.addColorStop(0.45, s.base);
-    bg.addColorStop(1, s.left);
-    ctx.fillStyle = bg;
-    drawRoundedRect(-11, -6.5, 15, 13, 5.5);
-    ctx.fill();
-    ctx.fillStyle = s.hi;
-    ctx.beginPath();
-    ctx.ellipse(-10.2, 0, 4.2, 6.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#1b1136';
-    ctx.beginPath();
-    ctx.ellipse(-10.6, 0, 2.5, 4.3, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (opts.muzzleFlash > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${(opts.muzzleFlash * 0.92).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(-13, 0, 4.6 * opts.muzzleFlash, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.translate(-11,-6);
+    ctx.rotate(-.92);
+    box(-6,-16,12,18,4,s.left);
+    box(-6,-16,12,14,4,s.base);
+    box(-4,-16,8,4,2,s.dark);
     ctx.restore();
-
-    // Plump 3D rounded body
-    const bodyG = ctx.createRadialGradient(-3, -9, 2, 2, 2, 23);
-    bodyG.addColorStop(0, s.rim);
-    bodyG.addColorStop(0.28, s.hi);
-    bodyG.addColorStop(0.62, s.base);
-    bodyG.addColorStop(1, s.left);
-    ctx.fillStyle = bodyG;
-    drawRoundedRect(-14.5, -13.5, 30, 24.5, 11);
-    ctx.fill();
-
-    // Front-right rounded vinyl ear
-    const earG = ctx.createRadialGradient(5.5, -17, 1, 7, -14, 7.5);
-    earG.addColorStop(0, s.rim);
-    earG.addColorStop(0.55, s.base);
-    earG.addColorStop(1, s.left);
-    ctx.fillStyle = earG;
-    ctx.beginPath();
-    ctx.ellipse(7.5, -14, 4.6, 6.4, 0.30, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Gloss specular sheen
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(1.5, -9, 7.5, 3.0, -0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
-    ctx.beginPath();
-    ctx.arc(-6.5, -7.5, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(24, 14, 58, 0.20)';
-    ctx.lineWidth = 1.2;
-    drawRoundedRect(-14.5, -13.5, 30, 24.5, 11);
-    ctx.stroke();
-
-    // Bold Play Store ammo counter right at lower front!
-    if (ammo != null && ammo > 0) {
-      const txt = String(ammo);
-      const fs = txt.length >= 3 ? 14 : 15.5;
-      drawOutlinedText(txt, 1, 8, fs, '#ffffff', '#22174a', 4.8);
-    }
   } else {
-    // Crisp plump 3D cannon sitting cleanly inside pure white ceramic tile
-    ctx.fillStyle = 'rgba(30, 22, 74, 0.16)';
-    drawRoundedRect(-16, -8.5, 32, 26, 7.5);
-    ctx.fill();
-
-    // Cute rounded barrel nub at top center
-    const sg = ctx.createLinearGradient(-6, -19, 6, -12);
-    sg.addColorStop(0, s.hi);
-    sg.addColorStop(0.6, s.base);
-    sg.addColorStop(1, s.left);
-    ctx.fillStyle = sg;
-    drawRoundedRect(-6.5, -18.5, 13, 8.5, 4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    drawRoundedRect(-4, -17.3, 8, 2.4, 1.2);
-    ctx.fill();
-
-    // Cute rounded ear bumps
-    ctx.fillStyle = s.top;
-    ctx.beginPath();
-    ctx.ellipse(-10.5, -14, 3.1, 4.0, -0.22, 0, Math.PI * 2);
-    ctx.ellipse(10.5, -14, 3.1, 4.0, 0.22, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Thick 3D front vertical bevel skirt
-    const skirtG = ctx.createLinearGradient(0, 4, 0, 17);
-    skirtG.addColorStop(0, s.right);
-    skirtG.addColorStop(1, s.leftBot);
-    ctx.fillStyle = skirtG;
-    drawRoundedRect(-16, -6.5, 32, 23, 7.5);
-    ctx.fill();
-
-    // Glossy domed top face
-    const faceG = ctx.createLinearGradient(0, -14, 0, 11);
-    faceG.addColorStop(0, s.topHi);
-    faceG.addColorStop(0.45, s.base);
-    faceG.addColorStop(1, s.right);
-    ctx.fillStyle = faceG;
-    drawRoundedRect(-16, -14, 32, 25, 7.5);
-    ctx.fill();
-
-    // Top glossy cushion highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-    drawRoundedRect(-12.5, -11.5, 25, 7, 3.5);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(28, 20, 68, 0.18)';
-    ctx.lineWidth = 1.2;
-    drawRoundedRect(-16, -14, 32, 30.5, 7.5);
-    ctx.stroke();
-
-    if (opts.readyGlow) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${(opts.readyGlow * 0.20).toFixed(2)})`;
-      drawRoundedRect(-14.5, -12.5, 29, 10, 4.5);
-      ctx.fill();
-    }
+    // Short rounded muzzle between the two shoulders.
+    box(-9,-20,18,13,7,s.base);
   }
+  box(-17,-13,34,bottom+13,4,skirt);
+  const top = ctx.createLinearGradient(0,-16,0,face);
+  top.addColorStop(0,s.top);
+  top.addColorStop(.24,s.base);
+  top.addColorStop(.85,s.base);
+  top.addColorStop(1,s.top);
+  box(-17,-15,34,face+15,4,top);
+  for (const side of [-1,1]) {
+    ctx.save();
+    ctx.translate(side*12,-13);
+    ctx.rotate(side*.19);
+    const ear = ctx.createLinearGradient(0,-6,0,5);
+    ear.addColorStop(0,s.top);
+    ear.addColorStop(.65,s.base);
+    ear.addColorStop(1,s.right);
+    box(-4,-5.8,8,10,3.6,ear);
+    ctx.restore();
+  }
+  if (opts.readyGlow) box(-17,-15,34,face+15,4,'rgba(255,255,255,' + opts.readyGlow*.16 + ')');
+  if (active && ammo > 0) drawOutlinedText(String(ammo),0,5,16,'#fff','#1b1424',3.4);
   ctx.restore();
 }
 
@@ -3768,9 +3656,22 @@ function drawFiringSlots() {
     } else {
       ctx.fillStyle = 'rgba(22, 15, 62, 0.44)';
       if (!occupied) ctx.fill();
+      if (occupied) {
+        // The overlay is above WebGL. Hide the rear pad edge behind the body.
+        const centre = slotScreenCenter(i);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, cw, ch);
+        ctx.moveTo(centre.x + layout.slotUnit * .39, centre.y - layout.slotUnit * .32);
+        ctx.ellipse(centre.x, centre.y - layout.slotUnit * .32,
+          layout.slotUnit * .39, layout.slotUnit * .39, 0, 0, Math.PI * 2);
+        ctx.clip('evenodd');
+        traceProjectedPad(wp.x, wp.z, hw, hd, 0.32, 0);
+      }
       ctx.strokeStyle = 'rgba(210, 204, 255, 0.65)';
       ctx.lineWidth = 2.0;
       ctx.stroke();
+      if (occupied) ctx.restore();
     }
     ctx.restore();
   }
@@ -3844,9 +3745,9 @@ function drawFiringSlots() {
       if (s.cannon.ammo > 0) {
         const numPt = project3D(wp.x, cm.badgeY, wp.z + cm.badgeZ);
         const txt = String(s.cannon.ammo);
-        const ratio = txt.length >= 4 ? 0.285 : txt.length === 3 ? 0.325 : 0.36;
+        const ratio = txt.length >= 4 ? 0.285 : txt.length === 3 ? 0.36 : 0.38;
         const fs = Math.round(Math.max(11.5, Math.min(17.5, layout.slotUnit * ratio)));
-        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#1e1345', 4.8);
+        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#19131e', 3.35);
       }
 
       if (s.stuck) {
@@ -4131,7 +4032,7 @@ function drawQueueGrid() {
 
       if (cn.mystery) {
         // Confetti-dotted pastel mystery tile + bold violet '?' matching original screenshots!
-        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.87, IDX.W, null, { facingSlab: false });
+        drawCannonMascot(p.x + wiggleX, p.y + 2.2, tileSize * 0.91, IDX.W, null, { facingSlab: false });
         const dots = [['#ff6fb5', -9, -6], ['#3cc8ff', 10, -5], ['#ffd93b', -8, 8], ['#44db4a', 9, 7]];
         for (const [dc, dx, dy] of dots) {
           ctx.fillStyle = dc;
@@ -4148,12 +4049,13 @@ function drawQueueGrid() {
         // Slide smoothly out of the adjacent underground bunker along riseDir!
         const axes = [[0, -1], [1, 0], [0, 1], [-1, 0]];
         const [rx, ry] = axes[cn.riseDir || 0];
-        const yOff = (unlocked ? 1.6 : 2.4) + bobY + ry * rise * (tileSize + gap) * 0.82;
+        const lifted = unlocked && !cn.ice;
+        const yOff = (lifted ? -tileSize * .045 : .4) + bobY + ry * rise * (tileSize + gap) * 0.82;
         const riseX = rx * rise * (tileSize + gap) * 0.82;
 
-        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.86 - rise * 0.12), cn.color, cn.ammo, {
+        drawCannonMascot(p.x + wiggleX + riseX, p.y + yOff, tileSize * (0.94 - rise * 0.12), cn.color, cn.ammo, {
           facingSlab: false,
-          readyGlow,
+          lifted, readyGlow,
         });
       }
 
