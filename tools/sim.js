@@ -165,7 +165,9 @@ function regressions() {
   cb.buildLevel(36);
   const start = cb.getState();
   const open = start.queue.map(col => col[0]).filter(g => g && !g.ice);
-  assert(open.length >= 3 && open.length <= 5);
+  assert(open.length >= 5);
+  assert(new Set(open.map(g => g.color)).size <= open.length - 2);
+  assert(start.queue[7][1].mystery);
   assert(start.queue.flat().filter(g => g?.mystery).length > 7);
   cb.useFanBooster();
   assert(cb.getState().selectingAir);
@@ -194,10 +196,10 @@ function regressions() {
   cb.useFanBooster();
   assert(cb.liftGun(0,-1));
   assert(!cb.getState().slots[0]);
-  assert.equal(cb.getState().queue[1][0].ice, 1);
-  assert(!cb.tryLaunchFromQueue(1,0));
-  assert(cb.tryLaunchFromQueue(2,0));
-  assert.equal(cb.getState().queue[1][0].ice, 0);
+  assert.equal(cb.getState().queue[5][1].ice, 1);
+  assert(!cb.tryLaunchFromQueue(5,1));
+  assert(cb.tryLaunchFromQueue(5,0));
+  assert.equal(cb.getState().queue[5][1].ice, 0);
   tick(150);
   checkBalance(cb.getState());
   tick(2200);
@@ -350,6 +352,46 @@ function checkLevelFour() {
   console.log('OK: Lv4 32x52x10, 64 cannons (2x5 underground bunkers), 15-16 shots/s, edge-to-edge sweep, deadlock & retry');
 }
 checkLevelFour();
+
+// The advanced layouts must continue beyond 100 without changing the saved level.
+for (const lv of [101, 165, 166, 300]) {
+  cb.buildLevel(lv);
+  const state = cb.getState();
+  assert.equal(state.level, lv);
+  assert.equal(state.D, 72);
+  assert.equal(state.maxSlots, 7);
+  assert(state.queue.flat().filter(g => g?.ice).length >= 8);
+  assert(state.columns.flat().every(p => Number.isInteger(p.color)));
+  checkBalance(state);
+}
+
+// Replay recorded touch coordinates against the real game loop at 33 ms per tick.
+if (process.argv[2] === '--replay') {
+  const records = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+  assert(records.length);
+  for (const {level, moves} of records) {
+    cb.buildLevel(level);
+    let i = 0;
+    for (let tick = 1; tick <= 30000; tick++) {
+      const m = moves[i];
+      if (m && m[0] === tick) {
+        assert(cb.tryLaunchFromQueue(m[1], m[2]), 'Launch failed at level ' + level + ', tick ' + tick);
+        i++;
+      }
+      cb.step(.033);
+      if (tick % 120 === 0) {
+        const state = cb.getState();
+        checkBalance(state);
+        if (state.status !== 'play') break;
+      }
+    }
+    assert.equal(i, moves.length);
+    assert.equal(cb.getState().maxSlots, 7);
+    assert.equal(cb.getState().status, 'win', 'Level ' + level);
+  }
+  console.log('Unassisted wins:', records.length);
+  process.exit(0);
+}
 
 const N = +process.argv[2] || 15;
 const firstLevel = +process.argv[3] || 1;
