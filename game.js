@@ -1313,58 +1313,41 @@ function cannonMetrics() {
     padHD: stepW * 0.48,
     muzzleY: 0.05 + baseS * 1.23,
     muzzleDist: baseS * 1.68,
-    badgeY: 0.05 + baseS * 1.06,
-    badgeZ: baseS * 0.46,
+    badgeY: 0.05 + baseS * .94,
+    badgeZ: baseS * .56,
   };
 }
 
-// Rounded short-barrel blaster with horizontal aiming.
-function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, scaleMul = 1.0) {
+// A fixed shoe carries a swivelling enamel turret. Only the barrels kick back.
+function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, shotParity = 0) {
   const rgb = COL_RGB01[colorIdx];
-  const darkRgb = [rgb[0] * 0.72, rgb[1] * 0.72, rgb[2] * 0.74];
-  const boreRgb = [0.11, 0.06, 0.22];
-
-  const baseS = cannonMetrics().baseS * scaleMul;
-  const bounce = Math.sin(landBounce * Math.PI);
-  const sqX = 1.0 + recoil * 0.08 + bounce * 0.16;
-  const sqY = 1.0 - recoil * 0.07 - bounce * 0.14;
-  const sqZ = 1.0 - recoil * 0.09 + bounce * 0.12;
-
-  // Recoil slides slightly backward along its facing vector
-  const rx = wx + Math.sin(aimYaw) * recoil * baseS * 0.14;
-  const rz = wz + Math.cos(aimYaw) * recoil * baseS * 0.14;
-  const ry = wy + baseS * 1.29 + Math.sin(bob) * baseS * 0.025;
-
-  const cosA = Math.cos(aimYaw), sinA = Math.sin(aimYaw);
-  const toW = (lx, ly, lz) => [
-    rx + (lx * cosA + lz * sinA) * baseS,
-    ry + ly * baseS,
-    rz + (-lx * sinA + lz * cosA) * baseS,
-  ];
-
-  // 1. Plump 3D rounded cube torso
-  drawToyPart(TOY_MESH.body, makeModelMat(rx, ry, rz, aimYaw, baseS * 1.04 * sqX, baseS * .93 * sqY, baseS * 1.0 * sqZ), rgb, .12);
-
-  // 2. 4 cute 3D stubby paws underneath
-  const pawCoords = [[-.62,-.95,-.58],[.62,-.95,-.58],[-.62,-.95,.7],[.62,-.95,.7]];
-  for (const [lx, ly, lz] of pawCoords) {
-    const [px, py, pz] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.body, makeModelMat(px, py, pz, aimYaw, baseS * .34, baseS * .35, baseS * .37), darkRgb, .14);
+  const shade = rgb.map(v => v * .58);
+  const edge = rgb.map(v => v * .64 + .36);
+  const steel = [.18, .2, .32], chrome = [.78, .86, 1];
+  const u = cannonMetrics().baseS;
+  const sin = Math.sin(aimYaw), cos = Math.cos(aimYaw);
+  const lift = Math.sin(bob) * .02 - Math.sin(landBounce * Math.PI) * .13;
+  const {body, barrel} = TOY_MESH;
+  function part(mesh, x, y, z, w, h, d, color, gloss) {
+    const model = makeModelMat(wx + (x*cos + z*sin)*u, wy + (y+lift)*u,
+      wz + (z*cos - x*sin)*u, aimYaw, w*u, h*u, d*u);
+    drawToyPart(mesh, model, color, gloss);
   }
 
-  // 3. 2 cute 3D rounded vinyl ears on upper back corners
-  const earCoords = [[-.75,.94,-.48],[.75,.94,-.48]];
-  for (const [lx, ly, lz] of earCoords) {
-    const [ex, ey, ez] = toW(lx, ly, lz);
-    drawToyPart(TOY_MESH.sphere, makeModelMat(ex, ey, ez, aimYaw, baseS * .246, baseS * .46, baseS * .28, 0, -lx*.32), rgb, .14);
-  }
+  drawToyPart(body, makeModelMat(wx, wy + .23*u, wz, 0, .98*u, .23*u, .83*u), steel, .48);
+  drawToyPart(body, makeModelMat(wx, wy + .44*u, wz, 0, .9*u, .14*u, .76*u), shade, .32);
+  part(body, 0, 1.13, .1, 1.01, .68, .87, rgb, .54);
+  part(body, 0, 1.79, .09, .72, .18, .63, edge, .48);
+  part(body, 0, 1.9, .09, .58, .14, .52, rgb, .62);
 
-  // 4. Protruding 3D cylindrical cannon snout pointing straight toward the voxel wall (-Z local)
-  const [bx, by, bz] = toW(0, -0.06, -0.82);
-  drawToyPart(TOY_MESH.barrel, makeModelMat(bx, by, bz, aimYaw, baseS * 0.56, baseS * 0.56, baseS * 0.85), rgb, .16);
-  // Dark recessed barrel bore
-  const [mx, my, mz] = toW(0, -0.06, -1.68);
-  drawToyPart(TOY_MESH.sphere, makeModelMat(mx, my, mz, aimYaw, baseS * 0.36, baseS * 0.36, baseS * 0.14), boreRgb, 0.1);
+  for (const side of [-1, 1]) {
+    const x = side * .35;
+    const kick = recoil * (side === (shotParity ? 1 : -1) ? .18 : .06);
+    part(barrel, x, 1.46, -.53 + kick, .26, .26, 1.29, steel, .9);
+    part(barrel, x, 1.46, -1.34 + kick, .29, .29, .18, chrome, .78);
+    part(barrel, x, 1.46, -1.78 + kick, .18, .18, .06, [.04,.04,.09], .1);
+    part(body, side * .86, 1.32, -.12, .22, .48, .62, rgb, .72);
+  }
 }
 
 function renderGL() {
@@ -1422,7 +1405,7 @@ function renderGL() {
       const s = slots[i];
       if (!s || s.arriving > 0) continue;
       const wp = slotWorldPos(i);
-      draw3DCannon(wp.x, 0.05, wp.z, s.aimYaw || 0, s.cannon.color, s.recoil, s.landBounce, s.bob, 1.0);
+      draw3DCannon(wp.x, 0.05, wp.z, s.aimYaw || 0, s.cannon.color, s.recoil, s.landBounce, s.bob, s.shotParity);
     }
 
     // 3b. Crisp glowing 3D bullet orbs streaming horizontally into the skyscraper base!
@@ -3611,6 +3594,19 @@ function drawFiringSlots() {
   const hw = cm.padHW;
   const hd = cm.padHD;
 
+  // Mask every pad behind every landed turret, including its neighbour's rim.
+  ctx.save();
+  if (gl) for (let i = 0; i < maxSlots; i++) {
+    if (!slots[i] || slots[i].arriving > 0) continue;
+    const pt = slotScreenCenter(i);
+    const u = layout.slotUnit;
+    ctx.beginPath();
+    ctx.rect(0, 0, cw, ch);
+    ctx.moveTo(pt.x + .44*u, pt.y - .38*u);
+    ctx.ellipse(pt.x, pt.y - .38*u, .44*u, .48*u, 0, 0, Math.PI*2);
+    ctx.clip('evenodd');
+  }
+
   // 1. Perspective-projected 3D glass floor pads
   for (let i = 0; i < MAX_SLOTS; i++) {
     const wp = slotWorldPos(i);
@@ -3656,25 +3652,15 @@ function drawFiringSlots() {
     } else {
       ctx.fillStyle = 'rgba(22, 15, 62, 0.44)';
       if (!occupied) ctx.fill();
-      if (occupied) {
-        // The overlay is above WebGL. Hide the rear pad edge behind the body.
-        const centre = slotScreenCenter(i);
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, cw, ch);
-        ctx.moveTo(centre.x + layout.slotUnit * .39, centre.y - layout.slotUnit * .32);
-        ctx.ellipse(centre.x, centre.y - layout.slotUnit * .32,
-          layout.slotUnit * .39, layout.slotUnit * .39, 0, 0, Math.PI * 2);
-        ctx.clip('evenodd');
-        traceProjectedPad(wp.x, wp.z, hw, hd, 0.32, 0);
-      }
       ctx.strokeStyle = 'rgba(210, 204, 255, 0.65)';
       ctx.lineWidth = 2.0;
       ctx.stroke();
-      if (occupied) ctx.restore();
+
     }
     ctx.restore();
   }
+
+  ctx.restore();
 
   // 2. Active cannons:
   //    - When arriving from the grid along corridor: draw sleek 2D animated sprite zipping into slot
@@ -3728,7 +3714,9 @@ function drawFiringSlots() {
       // Crisp horizontal-plane muzzle flash + bold high-capacity ammo counter over the large 3D WebGL machine gun!
       if (s.muzzleFlash > 0.1) {
         const yaw = s.aimYaw || 0;
-        const mf = project3D(wp.x - Math.sin(yaw) * cm.muzzleDist, cm.muzzleY, wp.z - Math.cos(yaw) * cm.muzzleDist);
+        const side = (s.shotParity ? 1 : -1) * cm.baseS * .35;
+        const mf = project3D(wp.x - Math.sin(yaw) * cm.muzzleDist + Math.cos(yaw) * side,
+          cm.muzzleY + .23 * cm.baseS, wp.z - Math.cos(yaw) * cm.muzzleDist - Math.sin(yaw) * side);
         ctx.save();
         ctx.globalAlpha = s.muzzleFlash * 0.9;
         ctx.fillStyle = '#fff9d6';
@@ -3745,9 +3733,9 @@ function drawFiringSlots() {
       if (s.cannon.ammo > 0) {
         const numPt = project3D(wp.x, cm.badgeY, wp.z + cm.badgeZ);
         const txt = String(s.cannon.ammo);
-        const ratio = txt.length >= 4 ? 0.285 : txt.length === 3 ? 0.36 : 0.38;
-        const fs = Math.round(Math.max(11.5, Math.min(17.5, layout.slotUnit * ratio)));
-        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#19131e', 3.35);
+        const ratio = txt.length >= 4 ? 0.255 : txt.length === 3 ? 0.315 : 0.34;
+        const fs = Math.round(Math.max(11.5, Math.min(16, layout.slotUnit * ratio)));
+        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#19131e', 2.85);
       }
 
       if (s.stuck) {
