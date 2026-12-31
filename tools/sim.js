@@ -164,6 +164,9 @@ function regressions() {
   }
   cb.buildLevel(36);
   const start = cb.getState();
+  const open = start.queue.map(col => col[0]).filter(g => g && !g.ice);
+  assert(open.length >= 3 && open.length <= 5);
+  assert(start.queue.flat().filter(g => g?.mystery).length > 7);
   cb.useFanBooster();
   assert(cb.getState().selectingAir);
   assert(!cb.liftGun(-1, -1));
@@ -191,7 +194,10 @@ function regressions() {
   cb.useFanBooster();
   assert(cb.liftGun(0,-1));
   assert(!cb.getState().slots[0]);
-  assert(cb.tryLaunchFromQueue(1,0));
+  assert.equal(cb.getState().queue[1][0].ice, 1);
+  assert(!cb.tryLaunchFromQueue(1,0));
+  assert(cb.tryLaunchFromQueue(2,0));
+  assert.equal(cb.getState().queue[1][0].ice, 0);
   tick(150);
   checkBalance(cb.getState());
   tick(2200);
@@ -419,7 +425,7 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
               // Check if launching (c, r) unblocks a deeper exposed color in same column
               let hasDeepMatch = false;
               for (let rr = r + 1; rr < S.qRows; rr++) {
-                if (S.queue[c][rr] && exp[S.queue[c][rr].color]) { hasDeepMatch = true; break; }
+                if (S.queue[c][rr] && !S.queue[c][rr].mystery && exp[S.queue[c][rr].color]) { hasDeepMatch = true; break; }
               }
               const score = (hasDeepMatch ? 0 : 10) + r;
               if (acc[c][r] && score < bestRow) { bestRow = score; bestCell = [c, r]; }
