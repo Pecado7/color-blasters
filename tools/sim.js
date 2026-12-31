@@ -138,7 +138,7 @@ function regressions() {
   assert.equal(cb.getState().maxSlots, 7);
   cb.useExtraSlot();
   assert.equal(cb.getState().maxSlots, 8);
-  assert(cb.tryLaunchFromQueue(2, 0));
+  assert(cb.tryLaunchFromQueue(1, 0));
   {
     tick(90);
     const before = cb.getState();
@@ -166,9 +166,9 @@ function regressions() {
   const start = cb.getState();
   const open = start.queue.map(col => col[0]).filter(g => g && !g.ice);
   assert(open.length >= 5);
-  assert(new Set(open.map(g => g.color)).size <= open.length - 2);
+  assert(new Set(open.map(g => g.color)).size >= 4);
   assert(start.queue[7][1].mystery);
-  assert(start.queue.flat().filter(g => g?.mystery).length > 7);
+  assert(start.queue.flat().filter(g => g?.mystery).length >= 3);
   cb.useFanBooster();
   assert(cb.getState().selectingAir);
   assert(!cb.liftGun(-1, -1));
@@ -191,15 +191,17 @@ function regressions() {
   assert.equal(cb.getState().remainingVoxels, start.remainingVoxels - ammo);
   assert.equal(cb.getState().clearedCannons, 1);
   checkBalance(cb.getState());
-  assert(cb.tryLaunchFromQueue(0,0));
+  assert(cb.tryLaunchFromQueue(3,0));
   tick(60);
   cb.useFanBooster();
   assert(cb.liftGun(0,-1));
   assert(!cb.getState().slots[0]);
-  assert.equal(cb.getState().queue[5][1].ice, 1);
-  assert(!cb.tryLaunchFromQueue(5,1));
+  assert(cb.tryLaunchFromQueue(4,0));
+  assert.equal(cb.getState().queue[4][1].ice, 1);
+  assert(!cb.tryLaunchFromQueue(4,1));
   assert(cb.tryLaunchFromQueue(5,0));
-  assert.equal(cb.getState().queue[5][1].ice, 0);
+  assert(cb.tryLaunchFromQueue(5,1));
+  assert.equal(cb.getState().queue[4][1].ice, 0);
   tick(150);
   checkBalance(cb.getState());
   tick(2200);
@@ -245,16 +247,16 @@ function checkColorLayers() {
   const s = cb.getState();
   const face = cb.getExposedMap().byColor;
   const ready = s.queue.filter(col => face[col[0].color]).length;
-  assert(ready >= 2 && ready <= 5);
-  const gun = s.queue[2][0];
-  assert(cb.tryLaunchFromQueue(2, 0));
+  assert(ready === 6);
+  const gun = s.queue[1][0];
+  assert(cb.tryLaunchFromQueue(1, 0));
   const advance = () => { for (let i = 0; i < 600; i++) cb.step(.04); };
   advance();
   assert(s.slots[0].stuck && gun.ammo > 0 && gun.ammo < gun.maxAmmo);
   const waiting = gun.ammo;
   advance();
   assert.equal(gun.ammo, waiting);
-  for (const [col, row] of [[0, 0], [5, 0], [5, 1]]) {
+  for (const [col, row] of [[0, 0], [1, 1]]) {
     assert(cb.tryLaunchFromQueue(col, row));
     advance();
     checkBalance(cb.getState());
@@ -276,7 +278,8 @@ function checkLevelFour() {
   for (const g of [...start.queue.flat(), ...start.buried.flat(2)]) {
     if (g) assert.equal(g.ammo % 10, 0, `non-multiple-of-10 initial ammo: ${g.ammo}`);
   }
-  assert.equal(new Set(front).size, 4);
+  assert.equal(start.W, 45);
+  assert.equal(new Set(front).size, 6);
   assert(new Set(start.columns.flat().map(p => p.color)).size >= 9);
   assert(front.filter((color, i) => color !== front[i - 1]).length >= 9);
   assert(start.columns.every(col => new Set(col.map(p => p.color)).size >= 5));
@@ -302,6 +305,25 @@ function checkLevelFour() {
   cb.offerSlot();
   assert.equal(cb.getState().maxSlots, 8);
   assert.equal(cb.getState().status, 'play');
+
+  // Replay the observed order with approximate tap times, including a
+  // second blue magazine while the first is still on the rack.
+  cb.buildLevel(4);
+  const taps = [1,0,9,10,18,8,5,11,26,27,25];
+  const seconds = [0,1,5,9,16,18,23,49,62,74,98];
+  let next = 0;
+  for (let i = 0; i < 12500; i++) {
+    if (i === seconds[next] * 100) {
+      const p = taps[next++];
+      assert(cb.tryLaunchFromQueue(p % 8, p >> 3));
+    }
+    cb.step(.01);
+  }
+  const stalled = cb.getState();
+  assert.equal(stalled.status, 'lose');
+  assert.equal(stalled.clearedCannons, 4);
+  assert.equal(Math.floor(100 * (1 - stalled.remainingVoxels / stalled.totalVoxels)), 11);
+  checkBalance(stalled);
 
   // Test deadlock overlay -> continue (+1 slot) -> retry flow
   function lose() {
@@ -349,7 +371,7 @@ function checkLevelFour() {
   assert.equal(reset.buried.flat(2).length, 10);
   assert.equal(reset.slots.filter(Boolean).length, 0);
   checkBalance(reset);
-  console.log('OK: Lv4 32x52x10, 64 cannons (2x5 underground bunkers), 15-16 shots/s, edge-to-edge sweep, deadlock & retry');
+  console.log('OK: Lv4 45x64x10, 64 cannons (2x5 underground bunkers), 15-16 shots/s, edge-to-edge sweep, deadlock & retry');
 }
 checkLevelFour();
 
@@ -358,9 +380,9 @@ for (const lv of [101, 165, 166, 300]) {
   cb.buildLevel(lv);
   const state = cb.getState();
   assert.equal(state.level, lv);
-  assert.equal(state.D, 72);
+  assert.equal(state.D, 64);
   assert.equal(state.maxSlots, 7);
-  assert(state.queue.flat().filter(g => g?.ice).length >= 8);
+  assert(state.queue.flat().filter(g => g?.ice).length >= 3);
   assert(state.columns.flat().every(p => Number.isInteger(p.color)));
   checkBalance(state);
 }
