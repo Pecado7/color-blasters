@@ -1650,6 +1650,35 @@ const FROST = {
   99: '524 503 012 302 313 702 532 342 612 101 223 142 732 262 752 062 563', 100: '113 402 602 202 212 462 663 101 133 543',
 };
 
+// Indexed from level 36. Negative seeds shift only scattered strips.
+const STRIP_SEEDS = [
+  -3623, -3716, -3834, 3905, -4022, -4151, 0, -4324, -4468, -4528, 4604, 0, 4807,
+  -4927, 0, 0, 5210, -5337, -5429, -5534, 5602, -5738, -5825, 5909, -6020, -6122,
+  -6213, -6332, -6414, 6504, -6631, 0, 6802, 6902, 7002, 0, 7204, 0, 0,
+  -7543, -7613, 7707, -7814, 0, 0, -8128, 8204, 8305, -8415, -8530, 0, 8709,
+  -8815, 8908, 9001, -9130, -9215, 9302, 9411, 0, 0, -9713, -9835, -9925, 10012,
+];
+
+function staggerLayers(lanes, seed) {
+  if (!seed) return;
+  const sparse = seed < 0;
+  const rand = makeRng(Math.abs(seed) * 7919);
+  // Shift contiguous strips together. Keep the visible face and every
+  // lane's colour totals, moving later colours in front of early repeats.
+  for (let x = 0; x < lanes.length;) {
+    const width = 1 + Math.floor(rand() * 3);
+    const cut = 1 + Math.floor(rand() * 8);
+    const gap = sparse ? 3 + Math.floor(rand() * 10) : 6 + Math.floor(rand() * 16);
+    const size = 1 + Math.floor(rand() * 4);
+    if (sparse && rand() < .72) { x += width; continue; }
+    for (const lane of lanes.slice(x, x + width)) {
+      const strip = lane.splice(lane.length - cut - gap - size, size);
+      lane.splice(lane.length - cut, 0, ...strip);
+    }
+    x += width;
+  }
+}
+
 function buildMosaic(lvl, seed) {
   const rand = makeRng(lvl * 173 + seed * 7919);
   const colors = [...'KWDBbRTNSGgY'];
@@ -1715,6 +1744,7 @@ function buildLevel(lvl) {
       if (colorMaxRow[ci] === undefined || r > colorMaxRow[ci]) colorMaxRow[ci] = r;
     }
   }
+  if (mosaicSeed) staggerLayers(columns, STRIP_SEEDS[lvl - 36]);
   remainingVoxels = totalVoxels;
 
   // Queue grid + underground tunnel bunkers active RIGHT FROM LEVEL 1!
