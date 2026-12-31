@@ -694,7 +694,6 @@ let dragLastX = 0;
 let hitCombo = 0;
 let lastHitTime = 0;
 let deadlockTimer = 0;
-let shakeTime = 0;
 let timeSec = 0;
 let lastFrame = 0;
 let currentArtName = '';
@@ -1545,6 +1544,75 @@ function chipColumn(c, spawnFx = true) {
 const ICE_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // A seed fixes both the tower and the queue on retry. Indexed from level 36.
+// Per-level queue adjustments. Cell numbers run left to right, starting at zero.
+const QUEUE_SWAPS = {
+  36: [[19,35],[12,18],[9,12],[3,19],[1,14],[0,3]],
+  37: [[29,32],[22,10],[12,22],[6,3],[42,32],[1,23],[0,2]],
+  38: [[39,40],[1,16],[29,45],[0,9],[19,7]],
+  39: [[41,40],[8,22],[10,8],[44,41]],
+  40: [[39,27],[15,19],[1,10],[32,27],[1,9],[2,8],[32,7],[1,26]],
+  41: [[35,47],[3,1]],
+  42: [[39,41],[40,35],[39,28],[2,0],[5,10],[7,1]],
+  43: [[35,29],[19,12],[8,12],[0,1],[39,29],[7,0],[7,6],[14,0]],
+  44: [[7,18],[7,20],[44,48],[44,39]],
+  45: [[32,45],[6,7]],
+  46: [[29,39],[28,52],[30,15],[16,0],[51,26],[41,50]],
+  47: [[23,4],[19,28]],
+  48: [[45,48]],
+  49: [[3,0]],
+  50: [[7,3],[39,34]],
+  51: [[54,48]],
+  52: [[23,8],[45,55],[8,52],[3,44],[9,22],[52,51],[31,43],[5,44]],
+  53: [[2,7],[53,54],[29,33],[36,29],[9,22],[49,48],[55,28],[29,28]],
+  54: [[3,15],[40,31],[35,48],[13,16],[13,8],[30,32]],
+  55: [[19,23]],
+  56: [[18,29],[1,7],[35,41]],
+  57: [[19,9],[24,43],[10,6],[24,35],[29,35],[19,2]],
+  58: [[0,1],[2,16],[33,32],[49,53]],
+  59: [[30,17]],
+  60: [[11,16],[15,9],[54,51],[32,41],[7,4]],
+  61: [[27,50],[12,14]],
+  62: [[22,7],[19,26],[19,13],[19,26],[43,30],[3,14],[36,21]],
+  63: [[4,15],[24,30],[36,19],[5,3],[39,30],[15,11]],
+  64: [[30,9],[12,6],[35,29],[4,30],[52,45],[45,53],[10,7],[39,7]],
+  65: [[48,43],[43,36],[0,6]],
+  66: [[14,4],[6,10],[15,11],[47,51]],
+  67: [[17,32]],
+  68: [[8,15],[23,34],[2,9],[0,1],[15,27]],
+  69: [[35,28],[8,12],[31,29],[19,24]],
+  70: [[52,46]],
+  71: [[2,14]],
+  72: [[7,0],[54,44],[21,24],[32,54],[16,23]],
+  73: [[36,35],[32,36],[0,6],[28,23],[7,1],[43,36]],
+  74: [[53,42],[11,8],[5,8],[8,12],[7,6],[20,26]],
+  75: [[3,8],[32,41]],
+  76: [[32,41]],
+  77: [[0,7],[12,16],[0,6],[48,55],[1,7],[4,7]],
+  78: [[4,6],[1,3],[12,21],[2,7],[22,43],[44,9]],
+  79: [[23,20]],
+  80: [[4,1],[26,30],[4,46],[3,5],[36,49],[30,27]],
+  81: [[21,23],[4,15]],
+  82: [[49,45],[2,1],[41,40],[11,9],[7,2],[3,6],[3,5],[6,1]],
+  83: [[31,16],[31,13]],
+  84: [[14,7],[26,23]],
+  85: [[2,7],[23,27],[14,24],[8,27],[8,15],[6,3]],
+  86: [[2,0],[9,5],[24,22],[4,1],[6,3]],
+  87: [[50,54],[11,13],[42,39],[6,4],[5,6]],
+  88: [[13,2],[12,7],[4,8]],
+  89: [[54,48],[5,0]],
+  90: [[50,26],[52,23],[31,16],[19,18],[20,49],[51,20],[43,23]],
+  91: [[12,14],[30,39]],
+  92: [[42,44],[16,21],[0,7],[40,51],[27,24]],
+  93: [[36,34],[6,0]],
+  94: [[53,42]],
+  95: [[36,21],[13,23]],
+  96: [[19,21],[23,16],[55,36]],
+  97: [[29,33],[44,50],[30,14],[36,32],[21,14],[44,52],[14,0],[32,51]],
+  98: [[13,4],[9,47],[11,29],[24,21],[1,13],[22,24],[40,19],[40,44]],
+  99: [[19,23],[14,13]],
+  100: [[11,2],[28,23],[6,1]],
+};
+
 const MOSAIC_SEEDS = [
   13, 21, 3, 16, 10, 1, 15, 8, 15, 1,
   5, 11, 32, 7, 8, 1, 21, 17, 21, 11,
@@ -1946,6 +2014,14 @@ function buildLevel(lvl) {
       queue[c][r].linkId = queue[c + 1][r].linkId = 10 + i;
     }
   }
+  // Swap payloads, keeping ice, links and tunnel exits attached to their cells.
+  for (const [a, b] of (QUEUE_SWAPS[lvl] || [])) {
+    const left = queue[a % qCols][Math.floor(a / qCols)];
+    const right = queue[b % qCols][Math.floor(b / qCols)];
+    for (const key of ['id', 'color', 'ammo', 'maxAmmo', 'wave', 'priority']) {
+      [left[key], right[key]] = [right[key], left[key]];
+    }
+  }
   pumpTunnels(false);
   revealAccessibleMysteries(false);
 
@@ -1969,6 +2045,8 @@ function buildLevel(lvl) {
   deadlockTimer = 0;
   hitCombo = 0;
   zoomedOut = false;
+  zoomLerp = 0;
+  draggingOrbit = false;
   orbitYaw = 0;
   targetOrbitYaw = 0;
   meshDirty = true;
@@ -2369,7 +2447,9 @@ function stepHammer(dt) {
     h.destroyed += damage;
     remainingVoxels -= damage;
     meshDirty = true;
-    shakeTime = 0.14;
+    const flash = boosterPoint(h.point.x, h.point.y, h.point.z);
+    spawnSparkles(flash.x, flash.y, '#ffde54', 9);
+    spawnSparkles(flash.x, flash.y, COL[h.color], 6);
     haptic(24);
     playTone(190, 0.13, 'triangle', 0.12, -145);
     if (h.owner) {
@@ -2387,40 +2467,90 @@ function stepHammer(dt) {
   }
 }
 
+// Keep the view fixed. When a hit lies beyond the crop, show its effect on
+// the visible part of that same lane, leaving the actual target untouched.
+function boosterPoint(x, y, z) {
+  const p = project3D(x, y, z);
+  const margin = Math.min(46, cw * 0.12);
+  const top = Math.min(148, layout.gridY * 0.32);
+  const near = project3D(x, H, D / 2 - 0.5);
+  let t = 0;
+  if (p.y < top && near.y > p.y) t = (top - p.y) / (near.y - p.y);
+  if (p.x < margin && near.x > p.x) t = Math.max(t, (margin - p.x) / (near.x - p.x));
+  if (p.x > cw - margin && near.x < p.x) t = Math.max(t, (p.x - cw + margin) / (p.x - near.x));
+  t = Math.min(1, t);
+  return {
+    x: Math.max(margin, Math.min(cw - margin, p.x + t * (near.x - p.x))),
+    y: Math.max(top, p.y + t * (near.y - p.y)),
+  };
+}
+
 function drawHammer() {
   const h = hammer;
   if (!h) return;
   const elapsed = h.age % SWING;
   const hit = h.hits > Math.floor(h.age / SWING);
   const point = hit ? h.point : hammerPoint(h.targets[0]);
-  const p = project3D(point.x, point.y, point.z);
-  const lift = hit ? (elapsed - CONTACT) / (SWING - CONTACT) : 1 - (elapsed / CONTACT) ** 3;
-  const size = Math.min(38, layout.tileSize * 0.85);
+  const p = boosterPoint(point.x, point.y, point.z);
+  const strike = hit ? (elapsed - CONTACT) / (SWING - CONTACT) : 0;
+  const wind = Math.min(1, elapsed / CONTACT);
+  const lift = hit ? Math.sin(strike * 1.57) * 0.45 : 1 - wind ** 3;
+  const size = Math.max(25, Math.min(38, layout.tileSize * 0.83));
+  const side = p.x > cw * 0.6 ? -1 : 1;
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.scale(size, size);
-  ctx.strokeStyle = hit ? '#fff5ab' : '#ffce35';
-  ctx.lineWidth = 0.075;
+  ctx.scale(size * side, size);
+  ctx.fillStyle = 'rgba(31,14,65,0.28)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 0.5 + lift, 0.21 + lift * 0.55, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.translate(0, -lift * 1.6);
-  ctx.rotate(0.85 * lift);
+  ctx.ellipse(0,0,0.55,0.18,0,0,2*Math.PI);
+  ctx.fill();
+  if (hit) {
+    ctx.save();
+    ctx.globalAlpha = 1 - strike;
+    ctx.lineWidth = 0.1;
+    ctx.strokeStyle = '#fff4ac';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 0.55 + strike, 0.2 + strike * 0.48, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#fff6af';
+    for (let i=0; i<10; i++) {
+      ctx.rotate(Math.PI/5);
+      ctx.fillRect(0.44+strike*0.76, -0.045, 0.38, 0.09);
+    }
+    ctx.restore();
+  }
+  // Interpolate between strike positions during the backswing.
+  if (!hit && h.point) {
+    const from = boosterPoint(h.point.x,h.point.y,h.point.z);
+    const u = (1-wind)**3;
+    ctx.translate((from.x-p.x)*u*side/size, (from.y-p.y)*u/size);
+  }
+  ctx.translate(0.52 * lift, -1.64 * lift);
+  ctx.rotate(-0.32 + 1.02*lift);
   const part = (x,y,w,height,fill) => {
     drawRoundedRect(x,y,w,height,0.09);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.strokeStyle = '#592c15';
+    ctx.strokeStyle = '#48203d';
+    ctx.lineWidth = 0.046;
     ctx.stroke();
   };
-  part(0,-0.53,1.48,0.32,'#ce6c21');
-  const gold = ctx.createLinearGradient(0,-0.8,0,0);
-  gold.addColorStop(0,'#fffac3');
-  gold.addColorStop(0.4,'#ffdd38');
-  gold.addColorStop(1,'#ed8b00');
-  part(-0.39,-0.82,0.78,0.82,gold);
-  part(-0.49,-0.21,0.98,0.21,gold);
-  part(-0.49,-0.93,0.98,0.21,gold);
+  const gloss = (y, height, colors) => {
+    const grad = ctx.createLinearGradient(0,y,0,y+height);
+    colors.forEach((color,i)=>grad.addColorStop(i/(colors.length-1),color));
+    return grad;
+  };
+  part(0,-0.71,1.65,0.36,gloss(-0.71,0.36,['#fee699','#db7621','#892e21']));
+  for(let i=0;i<4;i++) part(0.96+i*0.16,-0.75,0.17,0.44,gloss(-0.75,0.44,['#bd9bff','#6849c5','#39265e']));
+  const gold = gloss(-1.12,1.12,['#fff7bf','#ffd539','#ff8f0b','#ad4409']);
+  part(-0.44,-0.99,0.88,0.9,gold);
+  part(-0.56,-1.14,1.12,0.25,gloss(-1.14,0.25,['#fffde2','#ffa11b']));
+  part(-0.56,-0.24,1.12,0.25,gloss(-0.24,0.25,['#fff687','#f58211']));
+  ctx.translate(0,-0.56);
+  ctx.rotate(Math.PI/4);
+  part(-0.2,-0.2,0.4,0.4,getShades(h.color).base);
+  ctx.fillStyle = '#ffffffb0';
+  ctx.fillRect(-0.14,-0.14,0.21,0.07);
   ctx.restore();
 }
 
@@ -2463,7 +2593,7 @@ function airPosition(a) {
   const t = Math.min(1, a.age / 0.55);
   const ease = 1 - (1 - t) ** 3;
   const x = cw / 2 + Math.sin(a.age * 1.6) * Math.min(72, cw * 0.15);
-  const y = Math.max(90, layout.gridY * 0.28) + 4 * Math.cos(a.age * 3);
+  const y = Math.max(106, layout.gridY * 0.22) + 4 * Math.cos(a.age * 3);
   return { x: a.origin.x + (x - a.origin.x) * ease, y: a.origin.y + (y - a.origin.y) * ease };
 }
 
@@ -2540,16 +2670,53 @@ function drawAir() {
     ctx.restore();
   }
   if (!aircraft) return;
+  const a = aircraft, gun = a.owner.cannon;
+  const p = airPosition(a), s = getShades(gun.color);
+  const size = Math.min(52, Math.max(34, layout.tileSize));
+  const firing = a.age >= 0.55 && gun.ammo > 0;
   for (const b of bullets) if (b.air) {
-    const to = project3D(b.tx, b.ty, b.tz);
-    const x = b.from.x + (to.x - b.from.x) * b.t, y = b.from.y + (to.y - b.from.y) * b.t;
-    ctx.fillStyle = COL[b.color];
-    ctx.beginPath(); ctx.arc(x, y, 3.3, 0, 2 * Math.PI); ctx.fill();
+    const to = boosterPoint(b.tx,b.ty,b.tz);
+    const x = b.from.x + (to.x - b.from.x) * b.t;
+    const y = b.from.y + size * 0.36 + (to.y - b.from.y - size * 0.36) * b.t;
+    ctx.fillStyle = s.dark;
+    ctx.beginPath(); ctx.arc(x,y,3.7,0,2*Math.PI); ctx.fill();
+    ctx.fillStyle = s.base;
+    ctx.beginPath(); ctx.arc(x,y,3,0,2*Math.PI); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(x-1,y-1,1.1,0,2*Math.PI); ctx.fill();
   }
-  const p = airPosition(aircraft), gun = aircraft.owner.cannon;
-  const size = Math.max(30, layout.tileSize * 0.94);
-  drawCannonMascot(p.x, p.y, size, gun.color, gun.ammo, {facingSlab:true});
-  drawRotor(p.x, p.y - size * 0.65, size * 0.84, aircraft.age * 25);
+  ctx.save();
+  ctx.translate(p.x,p.y);
+  ctx.scale(size/44,size/44);
+  ctx.rotate(0.09 * Math.cos(a.age*1.6));
+  ctx.fillStyle = 'rgba(18,9,44,0.26)';
+  ctx.beginPath(); ctx.ellipse(1,21,18,4,0,0,Math.PI*2); ctx.fill();
+  const piece = (x,y,w,h,r,fill) => {
+    drawRoundedRect(x,y,w,h,r);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.lineWidth = 1.4; ctx.strokeStyle = '#211b4c'; ctx.stroke();
+  };
+  for (const x of [-7,1]) {
+    const kick = firing && (gun.ammo % 2 === 0) === (x<0);
+    piece(x,6,6,kick?10:13,2,'#525983');
+    piece(x-1,kick?13:16,8,4,1.5,'#9da5c7');
+    if (kick) {
+      ctx.fillStyle = '#fff39a';
+      ctx.beginPath();ctx.moveTo(x-1,17);ctx.lineTo(x+7,17);ctx.lineTo(x+3,24);ctx.fill();
+    }
+  }
+  piece(-22,-8,44,14,6,s.left);
+  const body = ctx.createRadialGradient(-6,-11,2,0,-5,23);
+  body.addColorStop(0,s.rim);body.addColorStop(0.54,s.base);body.addColorStop(1,s.leftBot);
+  piece(-16,-16,32,29,10,body);
+  piece(-12,-10,24,17,7,'#242247');
+  drawOutlinedText(String(gun.ammo),0,-2,10,'#fff','#120d38',1.5);
+  ctx.fillStyle='#ffffffaa';
+  ctx.beginPath();ctx.ellipse(-5,-13,6,1.5,-0.08,0,2*Math.PI);ctx.fill();
+  ctx.fillStyle='rgba(221,249,255,0.42)';
+  ctx.beginPath();ctx.ellipse(0,-22,35,5,0,0,2*Math.PI);ctx.fill();
+  drawRotor(0,-22,33,a.age*23);
+  ctx.restore();
 }
 
 function reconcileAmmo(colorUsed) {
@@ -2853,7 +3020,11 @@ function resolveImpact(b, visual = true) {
     remainingVoxels--;
     if (!b.pillar.h) lane.splice(k, 1);
     meshDirty = true;
-    if (visual) spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
+    if (visual) {
+      spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
+      const impact = boosterPoint(b.tx,b.ty,b.tz);
+      spawnSparkles(impact.x, impact.y, COL[b.color], 2);
+    }
   } else if (front === b.pillar && front.color === b.color && front.h > 0 && front.reserved > 0) {
     front.reserved--;
     const hit = chipColumn(b.col, false);
@@ -2881,10 +3052,11 @@ function settleInFlight() {
 function step(dt) {
   if (status === 'menu' || status === 'offer' || status === 'lose' || status === 'retry') return;
   timeSec += dt;
-  zoomLerp += ((zoomedOut || aircraft || hammer ? 1 : 0) - zoomLerp) * Math.min(1, dt * 8.0);
+  const zoomTarget = zoomedOut ? 1 : 0;
+  zoomLerp += (zoomTarget - zoomLerp) * Math.min(1, dt * 8.0);
+  if (Math.abs(zoomTarget - zoomLerp) < 0.0001) zoomLerp = zoomTarget;
   if (!draggingOrbit && !zoomedOut) targetOrbitYaw *= Math.pow(0.05, dt);
   orbitYaw += (targetOrbitYaw - orbitYaw) * Math.min(1, dt * 10.0);
-  if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
 
   // Decay blocked-cannon wiggle feedback
   for (let c = 0; c < qCols; c++) {
@@ -3305,12 +3477,6 @@ function computeLayout() {
     if (b.slMaxX - b.slMinX > cw - 16) dist *= 1.035;
 
     res = makeMvp(dist, tx, ty, tz);
-  }
-
-  // Apply gentle camera shake on booster impact
-  if (shakeTime > 0) {
-    const mag = shakeTime * (W * 0.035);
-    res = makeMvp(dist, tx, ty + (Math.random() - 0.5) * mag, tz);
   }
 
   mvpMatrix = res.m;
@@ -4421,7 +4587,7 @@ if (typeof window !== 'undefined') {
     getState: () => ({
       level, W, D, H, totalVoxels, remainingVoxels,
       qCols, qRows, queue, buried, tunnels, slots, maxSlots, bullets, status, stars, totalCannons, clearedCannons,
-      columns, aircraft, hammer, selectingAir, boosters, layout,
+      columns, aircraft, hammer, selectingAir, boosters, layout, zoomedOut, zoomLerp,
     }),
   };
 }

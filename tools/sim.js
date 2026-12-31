@@ -151,6 +151,7 @@ function regressions() {
     assert.equal(cb.getState().remainingVoxels, pending.remainingVoxels);
     tick(10);
     assert.equal(cb.getState().hammer.hits, 1);
+    assert.equal(cb.getState().zoomLerp, 0);
     checkBalance(cb.getState());
     tick(100);
     const after = cb.getState();
@@ -177,6 +178,7 @@ function regressions() {
   assert.equal(start.boosters.fan, 1);
   tick(60);
   assert.equal(cb.getState().remainingVoxels, start.remainingVoxels);
+  assert.equal(cb.getState().zoomLerp, 0);
   assert(cb.getState().bullets.every(b => b.air && b.color === gun.color));
   checkBalance(cb.getState());
   tick(2200);
