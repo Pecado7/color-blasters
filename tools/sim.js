@@ -169,7 +169,7 @@ function regressions() {
     assert(before.bullets.length);
     assert(cb.useSmashBooster());
     const pending = cb.getState();
-    assert.equal(pending.boosters.smash, 1);
+    assert.equal(pending.boosters.smash, 3);
     assert(!cb.useSmashBooster());
     tick(20);
     assert.equal(cb.getState().remainingVoxels, pending.remainingVoxels);
@@ -182,7 +182,7 @@ function regressions() {
     assert(after.remainingVoxels < before.remainingVoxels);
     assert.equal(after.hammer, null);
     assert.equal(after.slots.filter(Boolean).length, 0);
-    assert.equal(after.boosters.smash, 1);
+    assert.equal(after.boosters.smash, 3);
     assert.equal(after.bullets.length, 0);
     checkBalance(after);
   }
@@ -197,14 +197,14 @@ function regressions() {
   assert(cb.getState().selectingAir);
   assert(!cb.liftGun(-1, -1));
   cb.useFanBooster();
-  assert.equal(start.boosters.fan, 2);
+  assert.equal(start.boosters.fan, 4);
   assert(!cb.getState().selectingAir);
   const c = start.queue.findIndex(q => q.some(g => g?.ice));
   const r = start.queue[c].findIndex(g => g?.ice);
   const gun = start.queue[c][r], ammo = gun.ammo;
   cb.useFanBooster();
   assert(cb.liftGun(c, r));
-  assert.equal(start.boosters.fan, 1);
+  assert.equal(start.boosters.fan, 3);
   tick(60);
   assert.equal(cb.getState().remainingVoxels, start.remainingVoxels);
   assert.equal(cb.getState().zoomLerp, 0);
@@ -231,7 +231,23 @@ function regressions() {
   tick(2200);
   checkBalance(cb.getState());
   assert(!cb.getState().aircraft);
-  assert.equal(cb.getState().boosters.fan,0);
+  assert.equal(cb.getState().boosters.fan, 2);
+  cb.buildLevel(4);
+  for (let i = 0; i < 4; i++) {
+    cb.useFanBooster();
+    assert(cb.liftGun(i, 0));
+    tick(2200);
+    assert(!cb.getState().aircraft);
+    assert.equal(cb.getState().boosters.fan, 3 - i);
+    checkBalance(cb.getState());
+    assert(cb.useSmashBooster());
+    tick(150);
+    assert.equal(cb.getState().boosters.smash, 3 - i);
+    checkBalance(cb.getState());
+  }
+  cb.useFanBooster();
+  assert(!cb.getState().selectingAir);
+  assert(!cb.useSmashBooster());
   cb.buildLevel(4);
   console.log('OK: impact timing, reservations, sweep, hatches, boosters');
 }
@@ -383,12 +399,29 @@ function checkLevelFour() {
   assert.equal(rescued.maxSlots, 7);
   assert.equal(rescued.slots.filter(Boolean).length, 6);
   assert.equal(rescued.remainingVoxels, prior - blockedAmmo);
-  assert.equal(rescued.boosters.smash, 1);
+  assert.equal(rescued.boosters.smash, 3);
   checkBalance(rescued);
+  lose();
+  const airButton = () => els.ovBtns.children.find(btn => btn.textContent.startsWith('Вертолёт'));
+  airButton().click();
+  assert(cb.getState().selectingAir);
+  for (let i = 0; i < 60; i++) cb.step(.04);
+  assert.equal(cb.getState().status, 'play');
+  cb.useFanBooster();
+  for (let i = 0; i < 40; i++) cb.step(.04);
+  assert.equal(cb.getState().status, 'lose');
+  assert.equal(cb.getState().boosters.fan, 4);
+  airButton().click();
+  assert(cb.liftGun(0, -1));
+  assert.equal(cb.getState().boosters.fan, 3);
+  assert(!cb.getState().slots[0]);
+  checkBalance(cb.getState());
   lose();
   els.ovBtns.children.at(-1).click();
   const reset = cb.getState();
   assert.equal(reset.level, 4);
+  assert.equal(reset.boosters.fan, 4);
+  assert.equal(reset.boosters.smash, 4);
   assert.equal(reset.status, 'play');
   assert.equal(reset.maxSlots, 7);
   assert.equal(reset.remainingVoxels, start.totalVoxels);

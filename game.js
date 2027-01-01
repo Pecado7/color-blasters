@@ -672,7 +672,8 @@ let tunnels = []; // tunnels[c][r] = { c, r, dx, dy, dirIdx, stack: [cannon, ...
 let totalCannons = 0;
 let clearedCannons = 0;
 
-let boosters = { slot: 1, smash: 2, fan: 2 };
+const freshBoosters = () => ({ slot: 1, smash: 4, fan: 4 });
+let boosters = freshBoosters();
 let hammer = null;
 let aircraft = null, selectingAir = false;
 let bullets = [];
@@ -1069,6 +1070,7 @@ function initGL() {
 
   // Build reusable 3D toy meshes once!
   TOY_MESH = {
+    shell:  buildSuperEllipsoid(.62, 20, 12),
     body:   buildSuperEllipsoid(0.32, 16, 12),
     sphere: buildSuperEllipsoid(1.0,  12, 8),
     barrel: buildCylinderZ(14),
@@ -1313,12 +1315,14 @@ function cannonMetrics() {
     padHD: stepW * 0.48,
     muzzleY: 0.05 + baseS * 1.23,
     muzzleDist: baseS * 1.68,
-    badgeY: 0.05 + baseS * .94,
-    badgeZ: baseS * .56,
+    badgeY: 0.05 + baseS * .25,
+    badgeZ: baseS * .47,
   };
 }
 
-// A fixed shoe carries a swivelling enamel turret. Only the barrels kick back.
+// Shared by the sliding barrels and their screen-space flashes.
+const barrelSpacing = .39, barrelHeight = 1.51;
+const barrelReach = recoil => 2.08 - .32 * recoil;
 function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, shotParity = 0) {
   const rgb = COL_RGB01[colorIdx];
   const shade = rgb.map(v => v * .58);
@@ -1327,7 +1331,7 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
   const u = cannonMetrics().baseS;
   const sin = Math.sin(aimYaw), cos = Math.cos(aimYaw);
   const lift = Math.sin(bob) * .02 - Math.sin(landBounce * Math.PI) * .13;
-  const {body, barrel} = TOY_MESH;
+  const {body, barrel, shell} = TOY_MESH;
   function part(mesh, x, y, z, w, h, d, color, gloss) {
     const model = makeModelMat(wx + (x*cos + z*sin)*u, wy + (y+lift)*u,
       wz + (z*cos - x*sin)*u, aimYaw, w*u, h*u, d*u);
@@ -1336,17 +1340,18 @@ function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, 
 
   drawToyPart(body, makeModelMat(wx, wy + .23*u, wz, 0, .98*u, .23*u, .83*u), steel, .48);
   drawToyPart(body, makeModelMat(wx, wy + .44*u, wz, 0, .9*u, .14*u, .76*u), shade, .32);
-  part(body, 0, 1.13, .1, 1.01, .68, .87, rgb, .54);
-  part(body, 0, 1.79, .09, .72, .18, .63, edge, .48);
-  part(body, 0, 1.9, .09, .58, .14, .52, rgb, .62);
-
+  // Rounded colour panels flank a recessed strip along the aiming axis.
+  part(shell, 0, 1.17, .07, 1.05, .8, .94, rgb, .82);
+  part(shell, 0, 1.82, .05, .34, .22, .76, steel, .48);
+  part(shell, 0, 2.02, .01, .12, .06, .49, edge, .85);
   for (const side of [-1, 1]) {
-    const x = side * .35;
-    const kick = recoil * (side === (shotParity ? 1 : -1) ? .18 : .06);
-    part(barrel, x, 1.46, -.53 + kick, .26, .26, 1.29, steel, .9);
-    part(barrel, x, 1.46, -1.34 + kick, .29, .29, .18, chrome, .78);
-    part(barrel, x, 1.46, -1.78 + kick, .18, .18, .06, [.04,.04,.09], .1);
-    part(body, side * .86, 1.32, -.12, .22, .48, .62, rgb, .72);
+    part(shell, side * .59, 1.57, .07, .49, .57, .85, rgb, .95);
+    const x = side * barrelSpacing;
+    const reach = barrelReach(side === (shotParity ? 1 : -1) ? recoil : 0);
+    part(barrel, x, barrelHeight, -.52, .255, .255, reach - .52, steel, .95);
+    part(barrel, x, barrelHeight, -.65, .32, .32, .48, edge, .7);
+    part(barrel, x, barrelHeight, -reach + .44, .30, .30, .31, chrome, .94);
+    part(barrel, x, barrelHeight, -reach + .04, .185, .185, .06, [.04,.04,.09], .1);
   }
 }
 
@@ -1702,7 +1707,7 @@ function buildLevel(requestedLevel) {
   stars = 0;
   maxSlots = BASE_SLOTS;
   slots = Array(MAX_SLOTS).fill(null);
-  boosters = { slot: 1, smash: 2, fan: 2 };
+  boosters = freshBoosters();
   hammer = null;
   aircraft = null;
   selectingAir = false;
@@ -2911,11 +2916,19 @@ function triggerLose() {
     } });
   }
   if (boosters.smash > 0) {
-    choices.push({ label: 'Применить молоток', cls: 'alt', onClick: () => {
+    choices.push({ label: `Молоток ×${boosters.smash}`, cls: 'alt', onClick: () => {
       status = 'play';
       hideOverlay();
       deadlockTimer = 0;
       useSmashBooster();
+    } });
+  }
+  if (boosters.fan > 0) {
+    choices.push({ label: `Вертолёт ×${boosters.fan}`, cls: 'alt', onClick: () => {
+      status = 'play';
+      hideOverlay();
+      deadlockTimer = 0;
+      useFanBooster();
     } });
   }
   choices.push({ label: 'Заново', onClick: () => buildLevel(level) });
@@ -3711,31 +3724,49 @@ function drawFiringSlots() {
         landBounce: s.landBounce,
       });
     } else {
-      // Crisp horizontal-plane muzzle flash + bold high-capacity ammo counter over the large 3D WebGL machine gun!
-      if (s.muzzleFlash > 0.1) {
+      if (s.muzzleFlash > .1) {
         const yaw = s.aimYaw || 0;
-        const side = (s.shotParity ? 1 : -1) * cm.baseS * .35;
-        const mf = project3D(wp.x - Math.sin(yaw) * cm.muzzleDist + Math.cos(yaw) * side,
-          cm.muzzleY + .23 * cm.baseS, wp.z - Math.cos(yaw) * cm.muzzleDist - Math.sin(yaw) * side);
+        const side = (s.shotParity ? 1 : -1) * cm.baseS * barrelSpacing;
+        const reach = barrelReach(s.recoil) * cm.baseS;
+        const mf = project3D(wp.x - Math.sin(yaw) * reach + Math.cos(yaw) * side,
+          .05 + barrelHeight * cm.baseS, wp.z - Math.cos(yaw) * reach - Math.sin(yaw) * side);
         ctx.save();
-        ctx.globalAlpha = s.muzzleFlash * 0.9;
-        ctx.fillStyle = '#fff9d6';
+        ctx.translate(mf.x, mf.y);
+        ctx.rotate(Math.atan2(mf.y - to.y, mf.x - to.x));
+        const r = layout.slotUnit * .14 * Math.sqrt(s.muzzleFlash);
+        ctx.globalAlpha = s.muzzleFlash;
+        ctx.fillStyle = '#ffbd46';
         ctx.beginPath();
-        ctx.arc(mf.x, mf.y, 4 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.moveTo(-r*.4,0);
+        ctx.lineTo(0,-r);
+        ctx.lineTo(r*.4,-r*.36);
+        ctx.lineTo(r*1.8,0);
+        ctx.lineTo(r*.4,r*.36);
+        ctx.lineTo(0,r);
+        ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#fffde1';
         ctx.beginPath();
-        ctx.arc(mf.x, mf.y, 2 * s.muzzleFlash, 0, Math.PI * 2);
+        ctx.arc(r*.18, 0, r*.51, 0, Math.PI*2);
         ctx.fill();
         ctx.restore();
       }
 
       if (s.cannon.ammo > 0) {
-        const numPt = project3D(wp.x, cm.badgeY, wp.z + cm.badgeZ);
+        const pt = project3D(wp.x, cm.badgeY, wp.z + cm.badgeZ);
         const txt = String(s.cannon.ammo);
-        const ratio = txt.length >= 4 ? 0.255 : txt.length === 3 ? 0.315 : 0.34;
-        const fs = Math.round(Math.max(11.5, Math.min(16, layout.slotUnit * ratio)));
-        drawOutlinedText(txt, numPt.x, numPt.y, fs, '#ffffff', '#19131e', 2.85);
+        const fs = Math.max(10, Math.min(15, layout.slotUnit * (txt.length > 3 ? .23 : .28)));
+        const w = fs * (txt.length > 3 ? 3.05 : 2.55);
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        drawRoundedRect(-w/2, -fs*.62, w, fs*1.24, fs*.45);
+        ctx.fillStyle = '#17142f';
+        ctx.fill();
+        ctx.strokeStyle = COL[s.cannon.color];
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+        drawOutlinedText(txt, 0, 0, fs, '#fff', '#17142f', 1);
+        ctx.restore();
       }
 
       if (s.stuck) {
