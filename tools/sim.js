@@ -346,6 +346,15 @@ function checkLevelFour() {
   assert.equal(cb.getState().maxSlots, 8);
   assert.equal(cb.getState().status, 'play');
 
+  assert.equal(cb.getState().boosters.slot, 2);
+  for (const expected of [9, 10, 10]) {
+    cb.offerSlot();
+    assert.equal(cb.getState().maxSlots, expected);
+    assert.equal(cb.getState().boosters.slot, 10 - expected);
+  }
+  assert.equal(cb.getState().slots.length, 10);
+  assert.equal(cb.getState().slots[0].cannon, gun);
+
   // Replay the observed order with approximate tap times, including a
   // second blue magazine while the first is still on the rack.
   cb.buildLevel(4);
@@ -424,6 +433,7 @@ function checkLevelFour() {
   assert.equal(reset.boosters.smash, 4);
   assert.equal(reset.status, 'play');
   assert.equal(reset.maxSlots, 7);
+  assert.equal(reset.boosters.slot, 3);
   assert.equal(reset.remainingVoxels, start.totalVoxels);
   assert.equal(reset.buried.flat(2).length, 10);
   assert.equal(reset.slots.filter(Boolean).length, 0);
@@ -564,7 +574,7 @@ for (let lv = firstLevel; lv < firstLevel + N; lv++) {
       }
       S = cb.getState();
       if (!unassisted && !S.hammer && !S.aircraft && !launched && !S.slots.some(s => s && !s.stuck) && S.bullets.length === 0) {
-        if (S.maxSlots < 8) cb.useExtraSlot();
+        if (S.boosters.slot > 0) cb.useExtraSlot();
         else {
           if (!cb.useSmashBooster() && S.boosters.fan) {
             const pad = S.slots.findIndex(s => s && s.cannon.ammo > 0);

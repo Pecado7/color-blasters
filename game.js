@@ -644,7 +644,7 @@ function sfxError() { haptic(12); playTone(165, 0.085, 'triangle', 0.055, -45); 
 // GAME STATE (Shifting Pillar Columns — Exact Original Mechanic!)
 // ============================================================
 const BASE_SLOTS = 7;
-const MAX_SLOTS = 8;
+const MAX_SLOTS = BASE_SLOTS + 3;
 
 let level = 1;
 let maxUnlocked = 1;
@@ -672,7 +672,7 @@ let tunnels = []; // tunnels[c][r] = { c, r, dx, dy, dirIdx, stack: [cannon, ...
 let totalCannons = 0;
 let clearedCannons = 0;
 
-const freshBoosters = () => ({ slot: 1, smash: 4, fan: 4 });
+const freshBoosters = () => ({ slot: MAX_SLOTS - BASE_SLOTS, smash: 4, fan: 4 });
 let boosters = freshBoosters();
 let hammer = null;
 let aircraft = null, selectingAir = false;
@@ -1013,6 +1013,12 @@ function initGL() {
 
       float diff = max(dot(N, L), 0.0);
       float hemi = N.y * 0.5 + 0.5;
+      // Matte paint keeps the palette independent of the camera and background.
+      if (uGloss == 0.0) {
+        float light = 0.61 + 0.26 * diff + 0.15 * hemi;
+        gl_FragColor = vec4(uColor * light, 1.0);
+        return;
+      }
       float spec = pow(max(dot(N, H), 0.0), 26.0) * 0.48 * uGloss;
       float rim  = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.28 * uGloss;
 
@@ -1070,7 +1076,6 @@ function initGL() {
 
   // Build reusable 3D toy meshes once!
   TOY_MESH = {
-    shell:  buildSuperEllipsoid(.62, 20, 12),
     body:   buildSuperEllipsoid(0.32, 16, 12),
     sphere: buildSuperEllipsoid(1.0,  12, 8),
     barrel: buildCylinderZ(14),
@@ -1326,32 +1331,32 @@ const barrelReach = recoil => 2.08 - .32 * recoil;
 function draw3DCannon(wx, wy, wz, aimYaw, colorIdx, recoil = 0, landBounce = 0, bob = 0, shotParity = 0) {
   const rgb = COL_RGB01[colorIdx];
   const shade = rgb.map(v => v * .58);
-  const edge = rgb.map(v => v * .64 + .36);
+  const edge = rgb.map(v => v * .82 + .18);
   const steel = [.18, .2, .32], chrome = [.78, .86, 1];
   const u = cannonMetrics().baseS;
   const sin = Math.sin(aimYaw), cos = Math.cos(aimYaw);
   const lift = Math.sin(bob) * .02 - Math.sin(landBounce * Math.PI) * .13;
-  const {body, barrel, shell} = TOY_MESH;
-  function part(mesh, x, y, z, w, h, d, color, gloss) {
+  const {body, barrel} = TOY_MESH;
+  function part(mesh, x, y, z, w, h, d, color) {
     const model = makeModelMat(wx + (x*cos + z*sin)*u, wy + (y+lift)*u,
       wz + (z*cos - x*sin)*u, aimYaw, w*u, h*u, d*u);
-    drawToyPart(mesh, model, color, gloss);
+    drawToyPart(mesh, model, color, 0);
   }
 
-  drawToyPart(body, makeModelMat(wx, wy + .23*u, wz, 0, .98*u, .23*u, .83*u), steel, .48);
-  drawToyPart(body, makeModelMat(wx, wy + .44*u, wz, 0, .9*u, .14*u, .76*u), shade, .32);
-  // Rounded colour panels flank a recessed strip along the aiming axis.
-  part(shell, 0, 1.17, .07, 1.05, .8, .94, rgb, .82);
-  part(shell, 0, 1.82, .05, .34, .22, .76, steel, .48);
-  part(shell, 0, 2.02, .01, .12, .06, .49, edge, .85);
+  drawToyPart(body, makeModelMat(wx, wy + .23*u, wz, 0, .98*u, .23*u, .83*u), steel, 0);
+  drawToyPart(body, makeModelMat(wx, wy + .44*u, wz, 0, .9*u, .14*u, .76*u), shade, 0);
+  // Solid bevelled housing with a dark sight and a pair of shoulder guards.
+  part(body, 0, 1.18, .07, 1.01, .73, .92, rgb);
+  part(body, 0, 1.91, .03, .27, .09, .62, shade);
+  part(body, 0, 2.01, .14, .12, .04, .28, edge);
   for (const side of [-1, 1]) {
-    part(shell, side * .59, 1.57, .07, .49, .57, .85, rgb, .95);
+    part(body, side * .74, 1.65, -.09, .32, .39, .72, rgb);
     const x = side * barrelSpacing;
     const reach = barrelReach(side === (shotParity ? 1 : -1) ? recoil : 0);
-    part(barrel, x, barrelHeight, -.52, .255, .255, reach - .52, steel, .95);
-    part(barrel, x, barrelHeight, -.65, .32, .32, .48, edge, .7);
-    part(barrel, x, barrelHeight, -reach + .44, .30, .30, .31, chrome, .94);
-    part(barrel, x, barrelHeight, -reach + .04, .185, .185, .06, [.04,.04,.09], .1);
+    part(barrel, x, barrelHeight, -.52, .255, .255, reach - .52, steel);
+    part(barrel, x, barrelHeight, -.65, .32, .32, .48, edge);
+    part(barrel, x, barrelHeight, -reach + .44, .30, .30, .31, chrome);
+    part(barrel, x, barrelHeight, -reach + .04, .185, .185, .06, [.04,.04,.09]);
   }
 }
 
@@ -1422,7 +1427,7 @@ function renderGL() {
       const wy = b.fy + (b.ty - b.fy) * t;
       const wz = b.fz + (b.tz - b.fz) * t;
       const rgb = COL_RGB01[b.color];
-      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, b.yaw || 0, bulletR, bulletR, bulletR), rgb, 1.25);
+      drawToyPart(TOY_MESH.sphere, makeModelMat(wx, wy, wz, b.yaw || 0, bulletR, bulletR, bulletR), rgb, 0);
     }
 
     // 3c. True 3D tumbling voxel debris cubes bursting off the wall!
@@ -2350,16 +2355,16 @@ function launchSingle(col, row, pathCells) {
 function useExtraSlot() {
   if (status !== 'play') return;
   if (maxSlots >= MAX_SLOTS) {
-    showHint('8-й слот уже открыт!');
+    showHint('Все места открыты');
     return;
   }
-  maxSlots = MAX_SLOTS;
-  boosters.slot = 0;
+  maxSlots++;
+  boosters.slot = MAX_SLOTS - maxSlots;
   deadlockTimer = 0;
   sfxBooster();
-  const p = slotScreenCenter(MAX_SLOTS - 1);
+  const p = slotScreenCenter(maxSlots - 1);
   spawnSparkles(p.x, p.y, '#ffe052', 18);
-  showHint('Открыт 8-й слот!');
+  showHint(`Открыт ${maxSlots}-й слот!`);
 }
 
 // Each strike consumes only matching ammunition. Ground fire pauses until
@@ -2661,8 +2666,7 @@ function drawAir() {
     ctx.beginPath(); ctx.arc(x,y,3.7,0,2*Math.PI); ctx.fill();
     ctx.fillStyle = s.base;
     ctx.beginPath(); ctx.arc(x,y,3,0,2*Math.PI); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(x-1,y-1,1.1,0,2*Math.PI); ctx.fill();
+
   }
   ctx.save();
   ctx.translate(p.x,p.y);
@@ -2909,7 +2913,7 @@ function triggerLose() {
   const pct = Math.floor(100 * (totalVoxels - remainingVoxels) / totalVoxels);
   const choices = [];
   if (full && maxSlots < MAX_SLOTS) {
-    choices.push({ label: '+1 слот (продолжить)', cls: 'alt', onClick: () => {
+    choices.push({ label: `+1 слот (осталось ${boosters.slot})`, cls: 'alt', onClick: () => {
       status = 'play';
       hideOverlay();
       useExtraSlot();
@@ -3009,16 +3013,12 @@ function resolveImpact(b, visual = true) {
     meshDirty = true;
     if (visual) {
       spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
-      const impact = boosterPoint(b.tx,b.ty,b.tz);
-      spawnSparkles(impact.x, impact.y, COL[b.color], 2);
     }
   } else if (front === b.pillar && front.color === b.color && front.h > 0 && front.reserved > 0) {
     front.reserved--;
     const hit = chipColumn(b.col, false);
     if (hit && hit.slid) sfxSlide();
     if (visual && b.fxBurst !== false) {
-      const pt = project3D(b.tx, b.ty, b.tz);
-      spawnSparkles(pt.x, pt.y, COL[b.color], 2);
       spawn3DDebris(b.tx, b.ty, b.tz, b.color, 1);
     }
   } else {
@@ -3449,7 +3449,7 @@ function computeLayout() {
     if (worstOverY > 1.0) {
       ty -= worstOverY * worldPerPxY * 0.95;
     } else if (portrait > 0.5 && bestGapY > 6) {
-      // Pull skyscraper + 8 slots snugly down toward the lower action zone like in the original video!
+      // Pull skyscraper and slots snugly down toward the lower action zone like in the original video!
       ty += Math.min(bestGapY - 4, 40) * worldPerPxY * 0.75;
     } else if (portrait <= 0.5) {
       const curMidY = (b.allMinY + b.allMaxY) * 0.5;
@@ -3651,13 +3651,13 @@ function drawFiringSlots() {
       const pF = project3D(wp.x, 0, wp.z + hd * 0.56);
       ctx.lineCap = 'round';
       ctx.strokeStyle = '#332578';
-      ctx.lineWidth = 8.5;
+      ctx.lineWidth = Math.min(8.5, layout.slotUnit * .21);
       ctx.beginPath();
       ctx.moveTo(pL.x, pL.y); ctx.lineTo(pR.x, pR.y);
       ctx.moveTo(pB.x, pB.y); ctx.lineTo(pF.x, pF.y);
       ctx.stroke();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.6;
+      ctx.lineWidth = Math.min(4.6, layout.slotUnit * .115);
       ctx.beginPath();
       ctx.moveTo(pL.x, pL.y); ctx.lineTo(pR.x, pR.y);
       ctx.moveTo(pB.x, pB.y); ctx.lineTo(pF.x, pF.y);
@@ -3734,7 +3734,7 @@ function drawFiringSlots() {
         ctx.translate(mf.x, mf.y);
         ctx.rotate(Math.atan2(mf.y - to.y, mf.x - to.x));
         const r = layout.slotUnit * .14 * Math.sqrt(s.muzzleFlash);
-        ctx.globalAlpha = s.muzzleFlash;
+        ctx.globalAlpha = 1;
         ctx.fillStyle = '#ffbd46';
         ctx.beginPath();
         ctx.moveTo(-r*.4,0);
@@ -3771,14 +3771,13 @@ function drawFiringSlots() {
 
       if (s.stuck) {
         const topPt = project3D(wp.x + cm.baseS * 0.65, cm.baseS * 2.15, wp.z);
-        const pulse = 0.72 + Math.sin(timeSec * 6 + i) * 0.28;
+        const radius = 3.8 + Math.sin(timeSec * 6 + i) * .45;
         ctx.save();
-        ctx.globalAlpha = pulse;
         ctx.fillStyle = '#ffd93b';
         ctx.strokeStyle = '#291e5e';
         ctx.lineWidth = 1.9;
         ctx.beginPath();
-        ctx.arc(topPt.x, topPt.y, 4.6, 0, Math.PI * 2);
+        ctx.arc(topPt.x, topPt.y, radius, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
         ctx.restore();
       }
@@ -3792,7 +3791,7 @@ function drawFiringSlots() {
 function drawBoosters() {
   const { boostX, boostY, boostSize, boostGap } = layout;
   const items = [
-    { id: 'slot',  count: maxSlots < MAX_SLOTS ? 1 : 0, locked: maxSlots >= MAX_SLOTS },
+    { id: 'slot',  count: boosters.slot, locked: maxSlots >= MAX_SLOTS },
     { id: 'smash', count: boosters.smash, locked: false },
     { id: 'fan',   count: boosters.fan,   locked: false },
   ];
@@ -4196,11 +4195,7 @@ function drawBulletsAndParticles() {
     const pt = project3D(b.fx + (b.tx - b.fx) * t, b.fy, b.fz + (b.tz - b.fz) * t);
     const sh = getShades(b.color);
     const radius = Math.max(1.5, layout.slotUnit * 0.055);
-    const orb = ctx.createRadialGradient(pt.x - radius / 3, pt.y - radius / 3, 0, pt.x, pt.y, radius);
-    orb.addColorStop(0, sh.hi);
-    orb.addColorStop(0.65, sh.base);
-    orb.addColorStop(1, sh.left);
-    ctx.fillStyle = orb;
+    ctx.fillStyle = sh.base;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
     ctx.fill();
@@ -4334,8 +4329,8 @@ function onPointerDown(e) {
   }
 
   // 1. Extra '+' slot on 3D floor pad
-  if (maxSlots < MAX_SLOTS) {
-    const sp = slotScreenCenter(MAX_SLOTS - 1);
+  for (let i = maxSlots; i < MAX_SLOTS; i++) {
+    const sp = slotScreenCenter(i);
     if (Math.hypot(px - sp.x, py - sp.y) <= layout.slotUnit * 0.72) {
       offerSlot();
       return;
