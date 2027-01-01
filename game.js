@@ -1303,16 +1303,15 @@ function drawToyPart(mesh, modelMat, rgb, gloss = 1.0) {
 
 // Keep the pad and tap areas independent of the compact blaster model.
 function slotWorldSpan() {
-  const xStart = -W * 0.53;
-  const xEnd   =  W * 0.25;
-  const zPos   =  D * 0.5 + W * 0.175;
-  const stepW  = (xEnd - xStart) / Math.max(1, MAX_SLOTS - 1);
-  return { xStart, xEnd, zPos, stepW };
+  const xStart = -W * .50;
+  const zPos = D * .5 + W * .165;
+  const stepW = W * .108;
+  return { xStart, zPos, stepW };
 }
 
 function cannonMetrics() {
   const { stepW } = slotWorldSpan();
-  const baseS = stepW * 0.275;
+  const baseS = stepW * .26;
   return {
     stepW,
     baseS,
@@ -3293,12 +3292,14 @@ function resize() {
 }
 
 function slotWorldPos(i) {
-  const { xStart, xEnd, zPos } = slotWorldSpan();
-  const t = MAX_SLOTS > 1 ? i / (MAX_SLOTS - 1) : 0.5;
+  const { xStart, stepW, zPos } = slotWorldSpan();
+  // Offset the rear row to compensate for the diagonal camera projection.
+  const rear = i >= BASE_SLOTS;
+  const column = rear ? i - BASE_SLOTS + 1.05 : i;
   return {
-    x: xStart + (xEnd - xStart) * t,
+    x: xStart + column * stepW,
     y: 0,
-    z: zPos,
+    z: zPos + (rear ? 1.95 * stepW : 0),
   };
 }
 
@@ -3419,7 +3420,7 @@ function computeLayout() {
   const close = d0 * frontSpanPx / (cw * 0.94);
   let dist = aspect < 0.65 ? close + (fit - close) * zoomLerp : fit;
 
-  // Step 2: Anchor front firing wall & all 8 diagonal pads right above boosters and queue grid!
+  // Step 2: Anchor front firing wall & both rows of pads right above boosters and queue grid!
   let res = makeMvp(dist, tx, ty, tz);
   for (let iter = 0; iter < 8; iter++) {
     const b = measureBounds(res.m);
